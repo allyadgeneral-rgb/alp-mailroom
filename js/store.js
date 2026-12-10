@@ -5,7 +5,7 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import {
   getFirestore, collection, doc, query, where, onSnapshot, runTransaction,
-  writeBatch, serverTimestamp, deleteDoc, getDoc, setDoc
+  writeBatch, serverTimestamp, deleteDoc, getDoc, setDoc, getCountFromServer
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { firebaseConfig } from "./config.js";
 
@@ -100,3 +100,13 @@ export async function getAccessKey() {
 export const setAccessKey = (k) => setDoc(doc(db, "config", "access"), { k, updatedAt: serverTimestamp() });
 // 同事：用 QR Code 裡的通行碼開通這台裝置；通行碼錯誤會被規則拒絕
 export const grantAccess = (k) => setDoc(doc(db, "access", auth.currentUser.uid), { k, at: serverTimestamp() });
+
+/* ---------- 容量估算（收發室） ---------- */
+// 只計算筆數（每 1000 筆約算 1 次讀取），用來估算佔免費 1 GB 的比例
+export async function getUsageCounts() {
+  const [a, b] = await Promise.all([
+    getCountFromServer(collection(db, "items")),
+    getCountFromServer(collection(db, "signoffs"))
+  ]);
+  return { items: a.data().count, signoffs: b.data().count };
+}

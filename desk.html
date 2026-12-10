@@ -22,7 +22,7 @@
 <main id="app"><div class="spin">載入中…</div></main>
 
 <script type="module">
-import { onDeskUser, deskLogin, deskLogout, watchRange, addItems, deleteItem, getAccessKey, setAccessKey } from "./js/store.js";
+import { onDeskUser, deskLogin, deskLogout, watchRange, addItems, deleteItem, getAccessKey, setAccessKey, getUsageCounts } from "./js/store.js";
 import { UNITS } from "./js/config.js";
 import { $, esc, today, addDays, unitOptions, unitByName, statusTag, friendlyError } from "./js/ui.js";
 
@@ -159,6 +159,7 @@ function renderRecords() {
       <div style="min-width:auto"><button id="r-today">今天</button> <button id="r-week">近 7 天</button> <button id="r-month">近 30 天</button></div>
       <div style="min-width:auto;margin-left:auto"><button class="primary" id="r-export">⬇ 匯出 Excel</button></div>
     </div>
+    <div id="r-usage"></div>
     <div class="rec-layout"><aside class="units" id="r-units"></aside>
       <section><select class="unit-sel" id="r-unit-sel">${unitOptions(r.unit, true)}</select><div id="r-body"></div></section></div>`;
   const setRange = (f, t) => { r.from = f; r.to = t; renderRecords(); subscribe(); };
@@ -170,6 +171,27 @@ function renderRecords() {
   $("#r-unit-sel").onchange = (e) => { r.unit = e.target.value; renderRecordsBody(); };
   $("#r-export").onclick = exportExcel;
   renderRecordsBody();
+  renderUsage();
+}
+
+/* ---------- 容量提醒：估算目前資料佔免費 1 GB 的比例 ---------- */
+// 估算方式（偏保守）：每筆來件約 2 KB、每次簽收約 1 KB（含 Firebase 自動建立的索引）
+const FREE_BYTES = 1024 * 1024 * 1024, ITEM_BYTES = 2048, SIGNOFF_BYTES = 1024;
+async function renderUsage() {
+  const el = $("#r-usage"); if (!el) return;
+  const fresh = S.usage && Date.now() - S.usage.at < 10 * 60 * 1000;
+  if (!fresh) {
+    try { S.usage = { ...(await getUsageCounts()), at: Date.now() }; }
+    catch (e) { return; } // 讀不到就不顯示，不影響其他功能
+  }
+  const u = S.usage, box = $("#r-usage"); if (!box) return;
+  const pct = (u.items * ITEM_BYTES + u.signoffs * SIGNOFF_BYTES) / FREE_BYTES * 100;
+  const pctText = pct < 0.1 ? "不到 0.1%" : pct.toFixed(pct < 10 ? 1 : 0) + "%";
+  const level = pct >= 90 ? "err" : pct >= 70 ? "warn" : "";
+  const msg = level === "err" ? "　⚠️ 容量快滿了：請盡快匯出 Excel 存檔，並清理舊資料，否則之後可能無法登記。"
+    : level === "warn" ? "　⚠️ 容量已超過 70%：建議匯出舊資料存檔後清理。" : "";
+  box.innerHTML = `<div class="usage ${level}"><span>📦 目前共 <b>${u.items.toLocaleString()}</b> 筆來件紀錄・約佔免費容量 <b>${pctText}</b>${msg}</span>
+    <span class="bar"><i style="width:${Math.min(100, Math.max(pct, 0.5)).toFixed(1)}%"></i></span></div>`;
 }
 function sortItems(a, b) { return (b.date + String(b.seq).padStart(4, "0")).localeCompare(a.date + String(a.seq).padStart(4, "0")); }
 function renderRecordsBody() {
