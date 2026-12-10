@@ -1,0 +1,85 @@
+// Firebase 資料存取層：網頁只透過這裡讀寫資料
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import {
+  getAuth, signInAnonymously, signInWithEmailAndPassword, onAuthStateChanged, signOut
+} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import {
+  getFirestore, collection, doc, query, where, onSnapshot, runTransaction,
+  writeBatch, serverTimestamp, deleteDoc
+} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { firebaseConfig } from "./config.js";
+
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const db = getFirestore(app);
+
+const tsToStr = (t) => {
+  if (!t || !t.toDate) return "";
+  const d = t.toDate(), p = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}/${p(d.getMonth() + 1)}/${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+};
+const toItem = (s) => {
+  const v = s.data();
+  return { id: s.id, ...v, signedAtText: tsToStr(v.signedAt), createdAtMs: v.createdAt && v.createdAt.toMillis ? v.createdAt.toMillis() : Date.now() };
+};
+
+/* ---------- 登入 ---------- */
+// 同事（簽收表單）：背景匿名登入，不需要輸入帳號
+export function ensureAnonymous() {
+  return new Promise((resolve, reject) => {
+    const off = onAuthStateChanged(auth, async (u) => {
+      off();
+      if (u) return resolve(u);
+      try { resolve((await signInAnonymously(auth)).user); } catch (e) { reject(e); }
+    });
+  });
+}
+// 收發室：用 Email／密碼帳號登入；cb(user 或 null)，匿名登入視同未登入
+export function onDeskUser(cb) {
+  return onAuthStateChanged(auth, (u) => cb(u && !u.isAnonymous ? u : null));
+}
+export const deskLogin = (email, pw) => signInWithEmailAndPassword(auth, email, pw);
+export const deskLogout = () => signOut(auth);
+
+/* ---------- 讀取 ---------- */
+// 某天某單位的來件（即時更新）
+export function watchUnitDay(date, unit, cb, onErr) {
+  const q = query(collection(db, "items"), where("date", "==", date), where("unit", "==", unit));
+  return onSnapshot(q, (snap) => cb(snap.docs.map(toItem).sort((a, b) => a.seq - b.seq)), onErr);
+}
+// 一段日期內的所有來件（即時更新）
+export function watchRange(from, to, cb, onErr) {
+  const q = query(collection(db, "items"), where("date", ">=", from), where("date", "<=", to));
+  return onSnapshot(q, (snap) => cb(snap.docs.map(toItem)), onErr);
+}
+
+/* ---------- 收發室：登記／刪除 ---------- */
+// 編號規則：月日-當日流水號，例如 1209-03（用交易確保不重號）
+export async function addItem({ date, unit, type, sender, note }) {
+  const counterRef = doc(db, "counters", date);
+  return runTransaction(db, async (tx) => {
+    const c = await tx.get(counterRef);
+    const n = (c.exists() ? c.data().n : 0) + 1;
+    tx.set(counterRef, { n });
+    const ref = doc(collection(db, "items"));
+    const code = date.slice(5, 7) + date.slice(8, 10) + "-" + String(n).padStart(2, "0");
+    tx.set(ref, {
+      date, unit, type, sender, note: note || "", seq: n, code,
+      status: "待簽收", signer: "", signedAt: null,
+      createdAt: serverTimestamp(), createdBy: auth.currentUser ? auth.currentUser.email || "" : ""
+    });
+    return { id: ref.id, code };
+  });
+}
+export const deleteItem = (id) => deleteDoc(doc(db, "items", id));
+
+/* ---------- 同事：簽收 ---------- */
+export async function submitSignoff({ date, unit, signer, receivedIds, returnedIds }) {
+  const b = writeBatch(db);
+  receivedIds.forEach((id) => b.update(doc(db, "items", id), { status: "已領取", signer, signedAt: serverTimestamp() }));
+  returnedIds.forEach((id) => b.update(doc(db, "items", id), { status: "退回", signer, signedAt: serverTimestamp() }));
+  b.set(doc(collection(db, "signoffs")), {
+    date, unit, signer, received: receivedIds, returned: returnedIds, createdAt: serverTimestamp()
+  });
+  await b.commit();
+}

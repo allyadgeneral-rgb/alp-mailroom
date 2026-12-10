@@ -1,0 +1,43 @@
+rules_version = '2';
+// 郵件包裹簽收 — Firestore 安全規則
+// 把下面 DESK_EMAILS 改成你在 Firebase「Authentication → 使用者」建立的收發室帳號
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    // 收發室：用 Email／密碼登入，且帳號在名單內
+    function isDesk() {
+      return signedIn()
+        && request.auth.token.firebase.sign_in_provider == 'password'
+        && request.auth.token.email in ['mailroom@alp.global'];   // ← DESK_EMAILS：可放多個，用逗號分隔
+    }
+
+    // 來件：同事（匿名）可以讀取、只能改「狀態／簽收人／簽收時間」；新增與刪除只有收發室能做
+    match /items/{id} {
+      allow read: if signedIn();
+      allow create, delete: if isDesk();
+      allow update: if isDesk() || (
+        signedIn()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'signer', 'signedAt'])
+        && request.resource.data.status in ['已領取', '退回']
+        && request.resource.data.signer is string
+        && request.resource.data.signer.size() > 0
+        && request.resource.data.signer.size() <= 60
+      );
+    }
+
+    // 每日流水號：只有收發室能讀寫
+    match /counters/{date} {
+      allow read, write: if isDesk();
+    }
+
+    // 簽收紀錄：同事可新增，只有收發室能查看
+    match /signoffs/{id} {
+      allow create: if signedIn()
+        && request.resource.data.signer is string
+        && request.resource.data.signer.size() > 0
+        && request.resource.data.signer.size() <= 60;
+      allow read: if isDesk();
+    }
+  }
+}

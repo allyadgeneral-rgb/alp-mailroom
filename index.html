@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>郵件包裹簽收</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<header><h1>📮 郵件包裹簽收</h1></header>
+<main id="app"><div class="spin">載入中…</div></main>
+
+<script type="module">
+import { ensureAnonymous, watchUnitDay, submitSignoff } from "./js/store.js";
+import { $, esc, today, unitOptions, unitByName, friendlyError } from "./js/ui.js";
+
+const S = { date: today(), unit: "", rep: "", other: "", items: null, checked: {}, confirm: false, busy: false, err: "", unsub: null };
+
+function signerName() { return S.rep === "__other__" ? S.other.trim() : S.rep; }
+function canSubmit() { return S.unit && S.items && signerName() && S.confirm && !S.busy; }
+
+function watch() {
+  if (S.unsub) { S.unsub(); S.unsub = null; }
+  S.items = null; S.checked = {}; S.err = "";
+  if (!S.unit) { render(); return; }
+  render();
+  S.unsub = watchUnitDay(S.date, S.unit, (items) => {
+    // 新出現的項目：已簽收過的照狀態預設勾選，其他預設不勾
+    items.forEach((i) => { if (!(i.id in S.checked)) S.checked[i.id] = i.status === "已領取"; });
+    S.items = items; render();
+  }, (e) => { S.err = friendlyError(e); render(); });
+}
+
+function render() {
+  const u = unitByName(S.unit);
+  const items = S.items || [];
+  const letters = items.filter((i) => i.type !== "包裹"), pkgs = items.filter((i) => i.type === "包裹");
+  const row = (i) => `<label class="check${S.checked[i.id] ? " on" : ""}" data-id="${esc(i.id)}">
+      <input type="checkbox"${S.checked[i.id] ? " checked" : ""}>
+      <div><div><span class="code">${esc(i.code)}</span><b>寄件人：${esc(i.sender)}</b></div>${i.note ? `<div class="muted">${esc(i.note)}</div>` : ""}</div></label>`;
+  const list = (arr, word) => S.items === null ? '<div class="spin">載入中…</div>' : (arr.length ? arr.map(row).join("") : `<div class="empty">今日無${word}</div>`);
+  const handled = items.some((i) => i.status !== "待簽收");
+
+  let h = `<div class="card"><h2>今日郵件／包裹簽收</h2>
+    <div class="row"><div><label class="f">日期</label><input type="date" id="f-date" value="${esc(S.date)}"></div>
+    <div><label class="f">公司／部門單位</label><select id="f-unit">${unitOptions(S.unit)}</select></div></div>`;
+  if (u) {
+    const labels = ["主要窗口", "代理窗口"];
+    h += `<label class="f">窗口代表（簽收人）</label><select id="f-rep"><option value="">— 請選擇 —</option>` +
+      u.reps.map((r, i) => `<option value="${esc(r)}"${S.rep === r ? " selected" : ""}>${esc(r)}${labels[i] ? "（" + labels[i] + "）" : ""}</option>`).join("") +
+      `<option value="__other__"${S.rep === "__other__" ? " selected" : ""}>其他（不是窗口，自填姓名）</option></select>`;
+    if (S.rep === "__other__") h += `<input type="text" id="f-other" placeholder="請輸入你的姓名" value="${esc(S.other)}" style="margin-top:8px">`;
+  }
+  h += `</div>`;
+  if (S.err) h += `<div class="banner err">${esc(S.err)}</div>`;
+
+  if (u) {
+    h += `<div class="card"><h3>✉️ 今日信件 <span class="count">${letters.length}</span></h3><p class="hint">有領到才勾選；沒勾的會標示為「退回」。</p>${list(letters, "信件")}</div>
+      <div class="card"><h3>📦 今日包裹 <span class="count">${pkgs.length}</span></h3><p class="hint">有領到才勾選；沒勾的會標示為「退回」。</p>${list(pkgs, "包裹")}</div>
+      <div class="card">${handled ? '<div class="banner info">此單位今天已經簽收過，再次送出會更新結果。</div>' : ""}
+      <label class="confirm"><input type="checkbox" id="f-confirm"${S.confirm ? " checked" : ""}><span>我確認已領取上述勾選的信件／包裹，未勾選者同意退回。</span></label>
+      <button class="primary" id="f-submit" style="width:100%;padding:12px"${canSubmit() ? "" : " disabled"}>${S.busy ? "送出中…" : "送出簽收"}</button>
+      <div class="muted" id="f-count" style="text-align:center;margin-top:8px">已勾選 ${items.filter((i) => S.checked[i.id]).length} / ${items.length} 件</div></div>`;
+  } else {
+    h += `<div class="card empty">請先選擇公司／部門單位</div>`;
+  }
+  $("#app").innerHTML = h;
+
+  $("#f-date").onchange = (e) => { S.date = e.target.value || today(); S.confirm = false; watch(); };
+  $("#f-unit").onchange = (e) => { S.unit = e.target.value; S.rep = ""; S.other = ""; S.confirm = false; watch(); };
+  const rs = $("#f-rep"); if (rs) rs.onchange = (e) => { S.rep = e.target.value; render(); };
+  const ot = $("#f-other"); if (ot) ot.oninput = (e) => { S.other = e.target.value; const b = $("#f-submit"); if (b) b.disabled = !canSubmit(); };
+  document.querySelectorAll(".check").forEach((el) => {
+    el.querySelector("input").onchange = (e) => {
+      S.checked[el.dataset.id] = e.target.checked; el.classList.toggle("on", e.target.checked);
+      $("#f-count").textContent = `已勾選 ${items.filter((i) => S.checked[i.id]).length} / ${items.length} 件`;
+    };
+  });
+  const fc = $("#f-confirm"); if (fc) fc.onchange = (e) => { S.confirm = e.target.checked; $("#f-submit").disabled = !canSubmit(); };
+  const sb = $("#f-submit"); if (sb) sb.onclick = submit;
+}
+
+async function submit() {
+  if (!canSubmit()) return;
+  S.busy = true; S.err = ""; render();
+  const items = S.items || [];
+  const receivedIds = items.filter((i) => S.checked[i.id]).map((i) => i.id);
+  const returnedIds = items.filter((i) => !S.checked[i.id]).map((i) => i.id);
+  try {
+    await submitSignoff({ date: S.date, unit: S.unit, signer: signerName(), receivedIds, returnedIds });
+    if (S.unsub) { S.unsub(); S.unsub = null; }
+    $("#app").innerHTML = `<div class="card done"><div class="big">✓</div><h2>簽收完成</h2>
+      <p class="muted">${esc(S.date)}・${esc(S.unit)}・簽收人 ${esc(signerName())}</p>
+      <p>已領取 <b>${receivedIds.length}</b> 件　｜　退回 <b style="color:var(--warn)">${returnedIds.length}</b> 件</p>
+      <button id="again">返回表單</button></div>`;
+    $("#again").onclick = () => { S.busy = false; S.confirm = false; watch(); };
+  } catch (e) { S.busy = false; S.err = friendlyError(e); render(); }
+}
+
+ensureAnonymous().then(() => render()).catch((e) => { $("#app").innerHTML = `<div class="card"><div class="banner err">${esc(friendlyError(e))}</div></div>`; });
+</script>
+</body>
+</html>
