@@ -55,22 +55,29 @@ export function watchRange(from, to, cb, onErr) {
 
 /* ---------- 收發室：登記／刪除 ---------- */
 // 編號規則：月日-當日流水號，例如 1209-03（用交易確保不重號）
-export async function addItem({ date, unit, type, sender, note }) {
+// 一次可登記多件（同單位、同類型，寄件人一行一個），會拿到連續的編號
+export async function addItems({ date, unit, type, senders, note }) {
   const counterRef = doc(db, "counters", date);
   return runTransaction(db, async (tx) => {
     const c = await tx.get(counterRef);
-    const n = (c.exists() ? c.data().n : 0) + 1;
+    let n = c.exists() ? c.data().n : 0;
+    const out = [];
+    for (const sender of senders) {
+      n += 1;
+      const ref = doc(collection(db, "items"));
+      const code = date.slice(5, 7) + date.slice(8, 10) + "-" + String(n).padStart(2, "0");
+      tx.set(ref, {
+        date, unit, type, sender, note: note || "", seq: n, code,
+        status: "待簽收", signer: "", signedAt: null,
+        createdAt: serverTimestamp(), createdBy: auth.currentUser ? auth.currentUser.email || "" : ""
+      });
+      out.push({ id: ref.id, code, sender });
+    }
     tx.set(counterRef, { n });
-    const ref = doc(collection(db, "items"));
-    const code = date.slice(5, 7) + date.slice(8, 10) + "-" + String(n).padStart(2, "0");
-    tx.set(ref, {
-      date, unit, type, sender, note: note || "", seq: n, code,
-      status: "待簽收", signer: "", signedAt: null,
-      createdAt: serverTimestamp(), createdBy: auth.currentUser ? auth.currentUser.email || "" : ""
-    });
-    return { id: ref.id, code };
+    return out;
   });
 }
+export const addItem = async (o) => (await addItems({ ...o, senders: [o.sender] }))[0];
 export const deleteItem = (id) => deleteDoc(doc(db, "items", id));
 
 /* ---------- 同事：簽收 ---------- */

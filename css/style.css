@@ -81,3 +81,5 @@ button.danger{color:var(--warn);border-color:var(--warn);background:var(--warn-s
 .row>*{min-width:0}
 input[type=date]{-webkit-appearance:none;appearance:none;display:block;min-width:0;max-width:100%;box-sizing:border-box;min-height:44px;text-align:left}
 input[type=date]::-webkit-date-and-time-value{text-align:left}
+textarea{width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:8px;font:inherit;background:#fff;color:var(--ink);resize:vertical;line-height:1.6}
+.codes{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:4px 16px;text-align:left;margin-top:10px;padding-top:10px;border-top:1px solid rgba(0,0,0,.08);font-size:14px}
