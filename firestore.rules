@@ -11,13 +11,34 @@ service cloud.firestore {
         && request.auth.token.firebase.sign_in_provider == 'password'
         && request.auth.token.email in ['mailroom@alp.global'];   // ← DESK_EMAILS：可放多個，用逗號分隔
     }
+    // 目前的通行碼（收發室 QR Code 頁面產生，存在 config/access）
+    function deskKey() { return get(/databases/$(database)/documents/config/access).data.k; }
+    // 同事：這台裝置已用正確的通行碼開通
+    function hasAccess() {
+      return signedIn()
+        && exists(/databases/$(database)/documents/access/$(request.auth.uid))
+        && get(/databases/$(database)/documents/access/$(request.auth.uid)).data.k == deskKey();
+    }
 
-    // 來件：同事（匿名）可以讀取、只能改「狀態／簽收人／簽收時間」；新增與刪除只有收發室能做
+    // 通行碼設定：只有收發室能讀寫
+    match /config/access {
+      allow read, write: if isDesk();
+    }
+    // 同事開通：只能替自己開通，而且通行碼必須正確
+    match /access/{uid} {
+      allow create, update: if signedIn()
+        && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['k', 'at'])
+        && request.resource.data.k is string
+        && request.resource.data.k == deskKey();
+    }
+
+    // 來件：有通行碼的同事可以讀取、只能改「狀態／簽收人／簽收時間」；新增與刪除只有收發室能做
     match /items/{id} {
-      allow read: if signedIn();
+      allow read: if isDesk() || hasAccess();
       allow create, delete: if isDesk();
       allow update: if isDesk() || (
-        signedIn()
+        hasAccess()
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'signer', 'signedAt'])
         && request.resource.data.status in ['已領取', '退回']
         && request.resource.data.signer is string
@@ -31,9 +52,9 @@ service cloud.firestore {
       allow read, write: if isDesk();
     }
 
-    // 簽收紀錄：同事可新增，只有收發室能查看
+    // 簽收紀錄：有通行碼的同事可新增，只有收發室能查看
     match /signoffs/{id} {
-      allow create: if signedIn()
+      allow create: if hasAccess()
         && request.resource.data.signer is string
         && request.resource.data.signer.size() > 0
         && request.resource.data.signer.size() <= 60;

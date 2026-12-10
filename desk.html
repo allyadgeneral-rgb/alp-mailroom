@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow, noarchive">
 <title>收發室｜郵件包裹簽收</title>
 <link rel="stylesheet" href="css/style.css">
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
@@ -21,7 +22,7 @@
 <main id="app"><div class="spin">載入中…</div></main>
 
 <script type="module">
-import { onDeskUser, deskLogin, deskLogout, watchRange, addItem, deleteItem } from "./js/store.js";
+import { onDeskUser, deskLogin, deskLogout, watchRange, addItem, deleteItem, getAccessKey, setAccessKey } from "./js/store.js";
 import { UNITS } from "./js/config.js";
 import { $, esc, today, addDays, unitOptions, unitByName, statusTag, friendlyError } from "./js/ui.js";
 
@@ -217,14 +218,38 @@ function exportExcel() {
   XLSX.writeFile(wb, `郵件簽收紀錄_${r.unit === "all" ? "全部單位" : r.unit}_${r.from}_${r.to}.xlsx`);
 }
 
-/* ---------- QR Code ---------- */
-function renderQR() {
-  const url = new URL("index.html", location.href).href;
+/* ---------- QR Code（網址含通行碼，沒有通行碼的人看不到資料） ---------- */
+function newKey() {
+  const abc = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789", a = new Uint32Array(16);
+  crypto.getRandomValues(a);
+  return Array.from(a, (n) => abc[n % abc.length]).join("");
+}
+async function renderQR() {
+  $("#app").innerHTML = '<div class="spin">載入中…</div>';
+  let k = "";
+  try {
+    k = await getAccessKey();
+    if (!k) { k = newKey(); await setAccessKey(k); }
+  } catch (e) {
+    $("#app").innerHTML = `<div class="card"><div class="banner err">${esc(friendlyError(e))}</div></div>`; return;
+  }
+  if (S.view !== "qr") return;
+  const url = new URL("index.html", location.href).href + "?k=" + encodeURIComponent(k);
   $("#app").innerHTML = `<div class="card" style="max-width:520px;margin:0 auto;text-align:center"><h2>簽收表單 QR Code</h2>
     <p class="muted">印出貼在收發室，同事掃描後選單位、選窗口、勾選已領取的信件／包裹即可，不用登入。</p>
-    <div class="qr-box" id="qr"></div><div class="muted" style="word-break:break-all">${esc(url)}</div>
-    <p class="muted no-print">在 QR Code 上按右鍵 →「另存圖片」，或用瀏覽器列印此頁。</p></div>`;
+    <div class="qr-box" id="qr"></div>
+    <p class="muted no-print">在 QR Code 上按右鍵 →「另存圖片」，或用瀏覽器列印此頁。<br>這個 QR Code 含通行碼，請只貼在公司內部，不要公開分享網址。</p>
+    <div class="no-print" style="margin-top:16px;border-top:1px solid var(--line,#e5e2da);padding-top:14px">
+      <p class="muted">QR Code 外流時可以更換：更換後舊的 QR Code 會立刻失效，要重新列印。</p>
+      <button id="rekey">更換 QR Code</button></div></div>`;
   if (typeof QRCode !== "undefined") new QRCode($("#qr"), { text: url, width: 260, height: 260, correctLevel: QRCode.CorrectLevel.M });
+  const btn = $("#rekey"); let armed = false;
+  btn.onclick = async () => {
+    if (!armed) { armed = true; btn.textContent = "確定更換？舊 QR Code 會失效（再按一次）"; btn.classList.add("danger"); return; }
+    btn.disabled = true; btn.textContent = "更換中…";
+    try { await setAccessKey(newKey()); renderQR(); }
+    catch (e) { btn.disabled = false; btn.textContent = friendlyError(e); }
+  };
 }
 
 /* ---------- 啟動 ---------- */

@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow, noarchive">
 <title>郵件包裹簽收</title>
 <link rel="stylesheet" href="css/style.css">
 </head>
@@ -11,7 +12,7 @@
 <main id="app"><div class="spin">載入中…</div></main>
 
 <script type="module">
-import { ensureAnonymous, watchUnitDay, submitSignoff } from "./js/store.js";
+import { ensureAnonymous, watchUnitDay, submitSignoff, grantAccess } from "./js/store.js";
 import { $, esc, today, unitOptions, unitByName, friendlyError } from "./js/ui.js";
 
 const S = { date: today(), unit: "", rep: "", other: "", items: null, checked: {}, confirm: false, busy: false, err: "", unsub: null };
@@ -97,7 +98,24 @@ async function submit() {
   } catch (e) { S.busy = false; S.err = friendlyError(e); render(); }
 }
 
-ensureAnonymous().then(() => render()).catch((e) => { $("#app").innerHTML = `<div class="card"><div class="banner err">${esc(friendlyError(e))}</div></div>`; });
+/* ---------- 啟動：檢查 QR Code 裡的通行碼 ---------- */
+const store = {
+  get() { try { return localStorage.getItem("mailroomKey") || ""; } catch (e) { return ""; } },
+  set(v) { try { v ? localStorage.setItem("mailroomKey", v) : localStorage.removeItem("mailroomKey"); } catch (e) {} }
+};
+const stop = (msg) => { $("#app").innerHTML = `<div class="card empty"><div class="big" style="font-size:40px">📮</div><p>${msg}</p></div>`; };
+const key = (new URLSearchParams(location.search).get("k") || store.get()).trim();
+if (!key) {
+  stop("請用手機掃描收發室張貼的 QR Code 開啟簽收表單。");
+} else {
+  ensureAnonymous()
+    .then(() => grantAccess(key))
+    .then(() => { store.set(key); render(); })
+    .catch((e) => {
+      if (String(e && e.code).includes("permission-denied")) { store.set(""); stop("這個 QR Code 已經失效，請掃描收發室最新張貼的 QR Code。"); }
+      else $("#app").innerHTML = `<div class="card"><div class="banner err">${esc(friendlyError(e))}</div></div>`;
+    });
+}
 </script>
 </body>
 </html>
