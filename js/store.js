@@ -5,7 +5,7 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import {
   getFirestore, collection, doc, query, where, onSnapshot, runTransaction,
-  writeBatch, serverTimestamp, deleteDoc
+  writeBatch, serverTimestamp, deleteDoc, getDoc, setDoc
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { firebaseConfig } from "./config.js";
 
@@ -83,3 +83,13 @@ export async function submitSignoff({ date, unit, signer, receivedIds, returnedI
   });
   await b.commit();
 }
+
+/* ---------- 通行碼（QR Code 網址裡的 k=...） ---------- */
+// 收發室：讀取／設定目前的通行碼（只有收發室帳號能讀寫）
+export async function getAccessKey() {
+  const s = await getDoc(doc(db, "config", "access"));
+  return s.exists() ? s.data().k || "" : "";
+}
+export const setAccessKey = (k) => setDoc(doc(db, "config", "access"), { k, updatedAt: serverTimestamp() });
+// 同事：用 QR Code 裡的通行碼開通這台裝置；通行碼錯誤會被規則拒絕
+export const grantAccess = (k) => setDoc(doc(db, "access", auth.currentUser.uid), { k, at: serverTimestamp() });
