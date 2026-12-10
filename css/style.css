@@ -77,3 +77,7 @@ tr:last-child td{border-bottom:0}
 }
 @media print{header,.filters,.units,.unit-sel,.no-print{display:none!important} .rec-layout{display:block}}
 button.danger{color:var(--warn);border-color:var(--warn);background:var(--warn-soft)}
+/* iPhone：日期欄位不要超出卡片 */
+.row>*{min-width:0}
+input[type=date]{-webkit-appearance:none;appearance:none;display:block;min-width:0;max-width:100%;box-sizing:border-box;min-height:44px;text-align:left}
+input[type=date]::-webkit-date-and-time-value{text-align:left}
