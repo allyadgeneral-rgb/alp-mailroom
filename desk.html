@@ -255,7 +255,7 @@ function renderRecordsBody() {
 }
 
 /* ---------- 登記退件 ---------- */
-const RETURN_METHODS = ["退回郵局", "交還快遞／物流", "寄件人自取", "其他"];
+const RETURN_METHODS = ["退回郵局", "退回二樓管理室", "交還快遞／物流", "寄件人自取", "其他"];
 const RETURN_REASONS = ["單位同仁未取件（已過兩週）", "單位同仁同意退回", "其他"];
 function returnCell(i) {
   if (i.status !== "退回") return '<span class="muted">—</span>';
