@@ -5,7 +5,7 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import {
   getFirestore, collection, doc, query, where, onSnapshot, runTransaction,
-  writeBatch, serverTimestamp, deleteDoc, getDoc, setDoc, getCountFromServer
+  writeBatch, serverTimestamp, deleteDoc, getDoc, setDoc, getCountFromServer, updateDoc
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { firebaseConfig } from "./config.js";
 
@@ -110,3 +110,11 @@ export async function getUsageCounts() {
   ]);
   return { items: a.data().count, signoffs: b.data().count };
 }
+
+/* ---------- 退件處理（收發室） ---------- */
+// 窗口簽收時沒勾的「退回」項目，實際送回後記錄：退回日期、方式、單號、原因
+export const recordReturn = (id, { returnedAt, returnMethod, returnNo, returnReason }) =>
+  updateDoc(doc(db, "items", id), {
+    returnedAt, returnMethod, returnNo: returnNo || "", returnReason,
+    returnedBy: auth.currentUser ? auth.currentUser.email || "" : "", returnRecordedAt: serverTimestamp()
+  });
