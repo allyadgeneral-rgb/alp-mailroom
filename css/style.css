@@ -90,3 +90,7 @@ textarea{width:100%;padding:10px 12px;border:1px solid var(--line);border-radius
 .usage.warn .bar i{background:var(--pend)}
 .usage.err{background:var(--warn-soft);border-color:var(--warn);color:var(--warn)}
 .usage.err .bar i{background:var(--warn)}
+.notice-box{white-space:pre-wrap;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:12px 14px;font-size:15px;line-height:1.7;user-select:all}
+.modal-bg{position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;z-index:100;padding:16px}
+.modal{background:var(--card);border-radius:14px;padding:22px 24px;max-width:460px;width:100%;box-shadow:0 20px 60px rgba(0,0,0,.3)}
+.modal h2{margin:0 0 6px}
