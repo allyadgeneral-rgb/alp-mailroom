@@ -242,9 +242,9 @@ function renderRecordsBody() {
   const rec = mine.filter((i) => i.status === "已領取"), notRec = mine.filter((i) => i.status !== "已領取");
   const todo = notRec.filter((i) => i.status === "退回" && !i.returnedAt).length;
   const showUnit = r.unit === "all", u = unitByName(r.unit);
-  const table = (rows, ok) => rows.length ? `<div class="tbl-wrap"><table><thead><tr><th>日期</th><th>編號</th>${showUnit ? "<th>單位</th>" : ""}<th>類型</th><th>寄件人</th><th class="hide-sm">備註</th>${ok ? "<th>簽收人</th><th class='hide-sm'>簽收時間</th>" : "<th>狀態</th><th>回覆人</th><th>退件處理</th>"}</tr></thead><tbody>` +
+  const table = (rows, ok) => rows.length ? `<div class="tbl-wrap"><table><thead><tr><th>日期</th><th>編號</th>${showUnit ? "<th>單位</th>" : ""}<th>類型</th><th>寄件人</th><th class="hide-sm">備註</th>${ok ? "<th>簽收人</th><th class='hide-sm'>簽收時間</th><th>領取後退件</th>" : "<th>狀態</th><th>回覆人</th><th>退件處理</th>"}</tr></thead><tbody>` +
     rows.map((i) => `<tr><td>${esc(i.date.slice(5))}</td><td><b>${esc(i.code)}</b></td>${showUnit ? `<td>${esc(i.unit)}</td>` : ""}<td><span class="tag type">${esc(i.type)}</span></td><td>${esc(i.sender)}</td><td class="hide-sm muted">${esc(i.note)}</td>` +
-      (ok ? `<td>${esc(i.signer)}</td><td class="hide-sm muted">${esc(i.signedAtText)}</td>` : `<td>${i.returnedAt ? '<span class="tag ret">已退件</span>' : statusTag(i.status)}</td><td>${esc(i.signer || "—")}</td><td>${returnCell(i)}</td>`) + "</tr>").join("") + "</tbody></table></div>"
+      (ok ? `<td>${esc(i.signer)}</td><td class="hide-sm muted">${esc(i.signedAtText)}</td><td>${returnCell(i)}</td>` : `<td>${i.returnedAt ? '<span class="tag ret">已退件</span>' : statusTag(i.status)}</td><td>${esc(i.signer || "—")}</td><td>${returnCell(i)}</td>`) + "</tr>").join("") + "</tbody></table></div>"
     : `<div class="empty">${ok ? "無已領取紀錄" : "無未領取紀錄"}</div>`;
   body.innerHTML = (S.err ? `<div class="banner err">${esc(S.err)}</div>` : "") + (!S.loaded && !S.err ? '<div class="card spin">載入中…</div>' : "") +
     `<div class="card" style="padding:14px 18px"><h2 style="margin:0">${esc(u ? u.name : "全部單位")}</h2>${u && u.reps.length ? `<div class="muted">窗口：${esc(u.reps.join("、"))}</div>` : ""}
@@ -256,21 +256,23 @@ function renderRecordsBody() {
 
 /* ---------- 登記退件 ---------- */
 const RETURN_METHODS = ["退回郵局", "退回二樓管理室", "交還快遞／物流", "寄件人自取", "其他"];
-const RETURN_REASONS = ["單位同仁未取件（已過兩週）", "單位同仁同意退回", "其他"];
+const RETURN_REASONS = ["單位同仁未取件（已過兩週）", "單位同仁同意退回", "單位同仁領取後要求退回", "其他"];
 function returnCell(i) {
-  if (i.status !== "退回") return '<span class="muted">—</span>';
-  if (!i.returnedAt) return `<button class="small primary" data-ret="${esc(i.id)}">登記退件</button>`;
+  if (i.status === "待簽收") return '<span class="muted">—</span>';
+  if (!i.returnedAt) return i.status === "退回" ? `<button class="small primary" data-ret="${esc(i.id)}">登記退件</button>`
+    : `<button class="small" data-ret="${esc(i.id)}">登記退件</button>`;
   const d = [i.returnedAt.slice(5).replace("-", "/"), i.returnMethod, i.returnNo ? "單號 " + i.returnNo : ""].filter(Boolean).join("・");
   return `<div style="font-size:13px;line-height:1.5">${esc(d)}<br><span class="muted">${esc(i.returnReason || "")}</span> <button class="small" data-ret="${esc(i.id)}">修改</button></div>`;
 }
 function openReturnForm(i) {
   if (!i) return;
   document.querySelectorAll(".modal-bg").forEach((x) => x.remove());
-  const reason = i.returnReason || "", known = RETURN_REASONS.includes(reason) ? reason : (reason ? "其他" : "");
+  const reason = i.returnReason || (i.status === "已領取" ? "單位同仁領取後要求退回" : ""), known = RETURN_REASONS.includes(reason) ? reason : (reason ? "其他" : "");
   const opt = (list, v) => '<option value="">— 請選擇 —</option>' + list.map((x) => `<option ${x === v ? "selected" : ""}>${esc(x)}</option>`).join("");
   const bg = document.createElement("div"); bg.className = "modal-bg";
   bg.innerHTML = `<div class="modal"><h2>↩️ 登記退件</h2>
     <p class="muted" style="margin:0 0 6px"><b>${esc(i.code)}</b>・${esc(i.unit)}・${esc(i.type)}・${esc(i.sender)}</p>
+    ${i.status === "已領取" ? `<div class="banner info" style="margin:6px 0 0">原本已由 <b>${esc(i.signer)}</b> 於 ${esc(i.signedAtText)} 領取；登記退件後仍會保留這筆領取紀錄。</div>` : ""}
     <label class="f">退回日期</label><input type="date" id="rt-date" value="${esc(i.returnedAt || today())}">
     <label class="f">退回方式</label><select id="rt-method">${opt(RETURN_METHODS, i.returnMethod || "")}</select>
     <label class="f">退件單號（可空白）</label><input type="text" id="rt-no" value="${esc(i.returnNo || "")}" placeholder="例：郵局退件單號、快遞追蹤碼">
@@ -297,8 +299,8 @@ function openReturnForm(i) {
 function unitRows(unit, items) {
   const rec = items.filter((i) => i.status === "已領取"), ret = items.filter((i) => i.status !== "已領取");
   const rows = [[unit + " 郵件包裹簽收紀錄"], [`期間：${S.rec.from} ～ ${S.rec.to}`], [],
-    [`【已領取】共 ${rec.length} 件`], ["日期", "編號", "類型", "寄件人", "備註", "簽收人", "簽收時間"]];
-  rec.forEach((i) => rows.push([i.date, i.code, i.type, i.sender, i.note, i.signer, i.signedAtText]));
+    [`【已領取】共 ${rec.length} 件`], ["日期", "編號", "類型", "寄件人", "備註", "簽收人", "簽收時間", "領取後退件日期", "退回方式", "退件單號", "退回原因"]];
+  rec.forEach((i) => rows.push([i.date, i.code, i.type, i.sender, i.note, i.signer, i.signedAtText, i.returnedAt || "", i.returnMethod || "", i.returnNo || "", i.returnReason || ""]));
   if (!rec.length) rows.push(["（無）"]);
   rows.push([], [`【未領取／退回】共 ${ret.length} 件`], ["日期", "編號", "類型", "寄件人", "備註", "狀態", "回覆人", "退回日期", "退回方式", "退件單號", "退回原因"]);
   ret.forEach((i) => rows.push([i.date, i.code, i.type, i.sender, i.note, i.returnedAt ? "已退件" : i.status, i.signer, i.returnedAt || "", i.returnMethod || "", i.returnNo || "", i.returnReason || ""]));
