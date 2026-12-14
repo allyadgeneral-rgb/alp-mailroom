@@ -95,3 +95,10 @@ textarea{width:100%;padding:10px 12px;border:1px solid var(--line);border-radius
 .modal{background:var(--card);border-radius:14px;padding:22px 24px;max-width:460px;width:100%;box-shadow:0 20px 60px rgba(0,0,0,.3)}
 .modal h2{margin:0 0 6px}
 .check.locked{cursor:default;background:var(--bg);opacity:.75;align-items:center}
+.done-big{border:3px solid var(--accent)}
+.done-time{font-size:40px;font-weight:800;color:var(--accent);letter-spacing:1px;margin:4px 0}
+.done-who{font-size:18px;font-weight:700;margin:4px 0 8px}
+.done-codes{display:flex;flex-wrap:wrap;gap:6px;justify-content:center}
+.done-code{background:var(--accent-soft);color:var(--accent);font-weight:800;font-size:18px;padding:4px 10px;border-radius:8px}
+.done-codes.back .done-code{background:var(--warn-soft);color:var(--warn)}
+.tag.warn-tag{background:var(--warn-soft);color:var(--warn);font-size:12px}

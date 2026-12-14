@@ -17,6 +17,18 @@ import { $, esc, today, unitOptions, unitByName, friendlyError } from "./js/ui.j
 
 const S = { date: today(), unit: "", rep: "", other: "", items: null, checked: {}, confirm: false, busy: false, err: "", unsub: null };
 
+/* ---------- 記住這支手機上次的單位和姓名，下次打開就預先選好 ---------- */
+const MEM = "mailroomLast";
+try {
+  const m = JSON.parse(localStorage.getItem(MEM) || "{}"), u = unitByName(m.unit);
+  if (u) {
+    S.unit = u.name;
+    if (m.rep === "__other__" && m.other) { S.rep = "__other__"; S.other = m.other; }
+    else if (u.reps.includes(m.rep)) S.rep = m.rep;
+  }
+} catch (e) {}
+const remember = () => { try { localStorage.setItem(MEM, JSON.stringify({ unit: S.unit, rep: S.rep, other: S.other })); } catch (e) {} };
+
 function signerName() { return S.rep === "__other__" ? S.other.trim() : S.rep; }
 function canSubmit() { return S.unit && S.items && S.items.some(isOpen) && signerName() && S.confirm && !S.busy; }
 
@@ -68,6 +80,7 @@ function render() {
       <div class="card"><h3>📦 今日包裹 <span class="count">${pkgs.length}</span></h3><p class="hint">有領到才勾選；沒勾的會標示為「退回」。</p>${list(pkgs, "包裹")}</div>
       <div class="card">${hasLocked ? '<div class="banner info">已簽收或已退回的項目不能再更改，如有問題請洽收發室。</div>' : ""}
       ${S.items !== null && !open.length && items.length ? '<div class="empty">這個單位今天的信件／包裹都已處理完畢 👍</div>' : `
+      <button id="f-all" style="width:100%;margin-bottom:10px">✅ 全部勾選（${open.length} 件都領）</button>
       <label class="confirm"><input type="checkbox" id="f-confirm"${S.confirm ? " checked" : ""}><span>我確認已領取上述勾選的信件／包裹，未勾選者同意退回。</span></label>
       <button class="primary" id="f-submit" style="width:100%;padding:12px"${canSubmit() ? "" : " disabled"}>${S.busy ? "送出中…" : "送出簽收"}</button>
       <div class="muted" id="f-count" style="text-align:center;margin-top:8px">已勾選 ${open.filter((i) => S.checked[i.id]).length} / ${open.length} 件</div>`}</div>`;
@@ -86,6 +99,7 @@ function render() {
       $("#f-count").textContent = `已勾選 ${open.filter((i) => S.checked[i.id]).length} / ${open.length} 件`;
     };
   });
+  const fa = $("#f-all"); if (fa) fa.onclick = () => { open.forEach((i) => { S.checked[i.id] = true; }); render(); };
   const fc = $("#f-confirm"); if (fc) fc.onchange = (e) => { S.confirm = e.target.checked; $("#f-submit").disabled = !canSubmit(); };
   const sb = $("#f-submit"); if (sb) sb.onclick = submit;
 }
@@ -99,10 +113,18 @@ async function submit() {
   try {
     await submitSignoff({ date: S.date, unit: S.unit, signer: signerName(), receivedIds, returnedIds });
     if (S.unsub) { S.unsub(); S.unsub = null; }
-    $("#app").innerHTML = `<div class="card done"><div class="big">✓</div><h2>簽收完成</h2>
-      <p class="muted">${esc(S.date)}・${esc(S.unit)}・簽收人 ${esc(signerName())}</p>
-      <p>已領取 <b>${receivedIds.length}</b> 件　｜　退回 <b style="color:var(--warn)">${returnedIds.length}</b> 件</p>
-      <button id="again">返回表單</button></div>`;
+    remember();
+    const now = new Date(), hhmm = now.toTimeString().slice(0, 5);
+    const got = items.filter((i) => S.checked[i.id]), back = items.filter((i) => !S.checked[i.id]);
+    const codes = (arr) => arr.map((i) => `<span class="done-code">${esc(i.code)}</span>`).join("");
+    $("#app").innerHTML = `<div class="card done done-big"><div class="big">✓</div><h2>簽收完成</h2>
+      <div class="done-time">${esc(S.date.slice(5).replace("-", "/"))}　${hhmm}</div>
+      <p class="done-who">${esc(S.unit)}・${esc(signerName())}</p>
+      <p>已領取 <b>${got.length}</b> 件　｜　退回 <b style="color:var(--warn)">${back.length}</b> 件</p>
+      ${got.length ? `<div class="done-codes">${codes(got)}</div>` : ""}
+      ${back.length ? `<p class="muted" style="margin:10px 0 4px">退回：</p><div class="done-codes back">${codes(back)}</div>` : ""}
+      <div class="banner info" style="margin-top:16px">📣 請將此畫面出示給收發室，確認後再取件</div>
+      <button id="again" style="margin-top:12px">返回表單</button></div>`;
     $("#again").onclick = () => { S.busy = false; S.confirm = false; watch(); };
   } catch (e) { S.busy = false; S.err = friendlyError(e); render(); }
 }
@@ -119,7 +141,7 @@ if (!key) {
 } else {
   ensureAnonymous()
     .then(() => grantAccess(key))
-    .then(() => { store.set(key); render(); })
+    .then(() => { store.set(key); S.unit ? watch() : render(); })
     .catch((e) => {
       if (String(e && e.code).includes("permission-denied")) { store.set(""); stop("這個 QR Code 已經失效，請掃描收發室最新張貼的 QR Code。"); }
       else $("#app").innerHTML = `<div class="card"><div class="banner err">${esc(friendlyError(e))}</div></div>`;

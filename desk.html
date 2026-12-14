@@ -22,7 +22,7 @@
 <main id="app"><div class="spin">載入中…</div></main>
 
 <script type="module">
-import { onDeskUser, deskLogin, deskLogout, watchRange, addItems, deleteItem, getAccessKey, setAccessKey, getUsageCounts, recordReturn } from "./js/store.js";
+import { onDeskUser, deskLogin, deskLogout, watchRange, addItems, deleteItem, getAccessKey, setAccessKey, getUsageCounts, recordReturn, recordTaken } from "./js/store.js";
 import { UNITS } from "./js/config.js";
 import { $, esc, today, addDays, unitOptions, unitByName, statusTag, friendlyError } from "./js/ui.js";
 
@@ -241,24 +241,57 @@ function renderRecordsBody() {
   const mine = (r.unit === "all" ? all : all.filter((i) => i.unit === r.unit)).sort(sortItems);
   const rec = mine.filter((i) => i.status === "已領取"), notRec = mine.filter((i) => i.status !== "已領取");
   const todo = notRec.filter((i) => i.status === "退回" && !i.returnedAt).length;
+  const taken = rec.filter((i) => i.takenWithoutSign);
   const showUnit = r.unit === "all", u = unitByName(r.unit);
   const table = (rows, ok) => rows.length ? `<div class="tbl-wrap"><table><thead><tr><th>日期</th><th>編號</th>${showUnit ? "<th>單位</th>" : ""}<th>類型</th><th>寄件人</th><th class="hide-sm">備註</th>${ok ? "<th>簽收人</th><th class='hide-sm'>簽收時間</th><th>領取後退件</th>" : "<th>狀態</th><th>回覆人</th><th>退件處理</th>"}</tr></thead><tbody>` +
     rows.map((i) => `<tr><td>${esc(i.date.slice(5))}</td><td><b>${esc(i.code)}</b></td>${showUnit ? `<td>${esc(i.unit)}</td>` : ""}<td><span class="tag type">${esc(i.type)}</span></td><td>${esc(i.sender)}</td><td class="hide-sm muted">${esc(i.note)}</td>` +
-      (ok ? `<td>${esc(i.signer)}</td><td class="hide-sm muted">${esc(i.signedAtText)}</td><td>${returnCell(i)}</td>` : `<td>${i.returnedAt ? '<span class="tag ret">已退件</span>' : statusTag(i.status)}</td><td>${esc(i.signer || "—")}</td><td>${returnCell(i)}</td>`) + "</tr>").join("") + "</tbody></table></div>"
+      (ok ? `<td>${esc(i.signer)}${i.takenWithoutSign ? ` <span class="tag warn-tag" title="${esc(i.takenNote || "")}">⚠️ 未簽收即取走</span>` : ""}</td><td class="hide-sm muted">${esc(i.signedAtText)}</td><td>${returnCell(i)}</td>` : `<td>${i.returnedAt ? '<span class="tag ret">已退件</span>' : statusTag(i.status)}</td><td>${esc(i.signer || "—")}</td><td>${returnCell(i)}</td>`) + "</tr>").join("") + "</tbody></table></div>"
     : `<div class="empty">${ok ? "無已領取紀錄" : "無未領取紀錄"}</div>`;
   body.innerHTML = (S.err ? `<div class="banner err">${esc(S.err)}</div>` : "") + (!S.loaded && !S.err ? '<div class="card spin">載入中…</div>' : "") +
     `<div class="card" style="padding:14px 18px"><h2 style="margin:0">${esc(u ? u.name : "全部單位")}</h2>${u && u.reps.length ? `<div class="muted">窗口：${esc(u.reps.join("、"))}</div>` : ""}
-      <div class="muted">${esc(r.from)} ～ ${esc(r.to)}　共 ${mine.length} 件・已領取 ${rec.length}・未領取 ${notRec.length}</div></div>
+      <div class="muted">${esc(r.from)} ～ ${esc(r.to)}　共 ${mine.length} 件・已領取 ${rec.length}・未領取 ${notRec.length}${taken.length ? `・<span style="color:var(--warn)">⚠️ 未簽收即取走 ${taken.length} 次（${takenByWho(taken)}）</span>` : ""}</div></div>
     <div class="card sec-ok"><h3>✅ 已領取 <span class="count">${rec.length}</span></h3>${table(rec, true)}</div>
     <div class="card sec-ret"><h3>↩️ 未領取／退回 <span class="count">${notRec.length}</span>${todo ? ` <span class="tag ret" style="font-size:12px">待登記退件 ${todo}</span>` : ""}</h3><div class="muted" style="margin:-4px 0 8px">「退回」＝窗口簽收時沒勾；「待簽收」＝窗口還沒簽收。</div>${table(notRec, false)}</div>`;
   body.querySelectorAll("[data-ret]").forEach((b) => b.onclick = () => openReturnForm(S.items.find((i) => i.id === b.dataset.ret)));
+  body.querySelectorAll("[data-take]").forEach((b) => b.onclick = () => openTakenForm(S.items.find((i) => i.id === b.dataset.take)));
+}
+
+/* ---------- 收發室補登：未簽收即取走 ---------- */
+function takenByWho(list) {
+  const c = {}; list.forEach((i) => { const k = (i.signer || "未知") + "／" + i.unit; c[k] = (c[k] || 0) + 1; });
+  return Object.entries(c).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} ${n} 次`).join("、");
+}
+function openTakenForm(i) {
+  if (!i) return;
+  document.querySelectorAll(".modal-bg").forEach((x) => x.remove());
+  const u = unitByName(i.unit), reps = u ? u.reps : [];
+  const bg = document.createElement("div"); bg.className = "modal-bg";
+  bg.innerHTML = `<div class="modal"><h2>⚠️ 未簽收即取走</h2>
+    <p class="muted" style="margin:0 0 6px"><b>${esc(i.code)}</b>・${esc(i.unit)}・${esc(i.type)}・${esc(i.sender)}</p>
+    <div class="banner info" style="margin:6px 0 0">同事沒有掃 QR Code 簽收就把件拿走時使用。這件會改成「已領取」，並標示為收發室補登，月底可以統計。</div>
+    <label class="f">是誰拿走的</label><select id="tk-who"><option value="">— 請選擇 —</option>${reps.map((r) => `<option>${esc(r)}</option>`).join("")}<option value="__other__">其他（自填姓名）</option></select>
+    <input type="text" id="tk-other" placeholder="請輸入姓名" style="margin-top:8px;display:none">
+    <label class="f">備註（可空白）</label><input type="text" id="tk-note" placeholder="例：趕開會直接拿走">
+    <div id="tk-msg"></div>
+    <div style="display:flex;gap:10px;margin-top:16px"><button class="primary" id="tk-save" style="flex:1">儲存</button><button id="tk-cancel">取消</button></div></div>`;
+  document.body.appendChild(bg);
+  const $m = (q) => bg.querySelector(q);
+  $m("#tk-who").onchange = (e) => { $m("#tk-other").style.display = e.target.value === "__other__" ? "" : "none"; };
+  $m("#tk-cancel").onclick = () => bg.remove();
+  $m("#tk-save").onclick = async () => {
+    const sel = $m("#tk-who").value, who = sel === "__other__" ? $m("#tk-other").value.trim() : sel;
+    if (!who) { $m("#tk-msg").innerHTML = '<div class="banner err" style="margin-top:12px">請選擇或輸入是誰拿走的</div>'; return; }
+    $m("#tk-save").disabled = true; $m("#tk-save").textContent = "儲存中…";
+    try { await recordTaken(i.id, { signer: who.slice(0, 60), takenNote: $m("#tk-note").value.trim() }); bg.remove(); }
+    catch (e) { $m("#tk-msg").innerHTML = `<div class="banner err" style="margin-top:12px">${esc(friendlyError(e))}</div>`; $m("#tk-save").disabled = false; $m("#tk-save").textContent = "儲存"; }
+  };
 }
 
 /* ---------- 登記退件 ---------- */
 const RETURN_METHODS = ["退回郵局", "退回二樓管理室", "交還快遞／物流", "寄件人自取", "其他"];
 const RETURN_REASONS = ["單位同仁未取件（已過兩週）", "單位同仁同意退回", "單位同仁領取後要求退回", "其他"];
 function returnCell(i) {
-  if (i.status === "待簽收") return '<span class="muted">—</span>';
+  if (i.status === "待簽收") return `<button class="small" data-take="${esc(i.id)}">未簽收即取走</button>`;
   if (!i.returnedAt) return i.status === "退回" ? `<button class="small primary" data-ret="${esc(i.id)}">登記退件</button>`
     : `<button class="small" data-ret="${esc(i.id)}">登記退件</button>`;
   const d = [i.returnedAt.slice(5).replace("-", "/"), i.returnMethod, i.returnNo ? "單號 " + i.returnNo : ""].filter(Boolean).join("・");
@@ -299,8 +332,8 @@ function openReturnForm(i) {
 function unitRows(unit, items) {
   const rec = items.filter((i) => i.status === "已領取"), ret = items.filter((i) => i.status !== "已領取");
   const rows = [[unit + " 郵件包裹簽收紀錄"], [`期間：${S.rec.from} ～ ${S.rec.to}`], [],
-    [`【已領取】共 ${rec.length} 件`], ["日期", "編號", "類型", "寄件人", "備註", "簽收人", "簽收時間", "領取後退件日期", "退回方式", "退件單號", "退回原因"]];
-  rec.forEach((i) => rows.push([i.date, i.code, i.type, i.sender, i.note, i.signer, i.signedAtText, i.returnedAt || "", i.returnMethod || "", i.returnNo || "", i.returnReason || ""]));
+    [`【已領取】共 ${rec.length} 件`], ["日期", "編號", "類型", "寄件人", "備註", "簽收人", "簽收時間", "未簽收即取走", "領取後退件日期", "退回方式", "退件單號", "退回原因"]];
+  rec.forEach((i) => rows.push([i.date, i.code, i.type, i.sender, i.note, i.signer, i.signedAtText, i.takenWithoutSign ? "是" + (i.takenNote ? "（" + i.takenNote + "）" : "") : "", i.returnedAt || "", i.returnMethod || "", i.returnNo || "", i.returnReason || ""]));
   if (!rec.length) rows.push(["（無）"]);
   rows.push([], [`【未領取／退回】共 ${ret.length} 件`], ["日期", "編號", "類型", "寄件人", "備註", "狀態", "回覆人", "退回日期", "退回方式", "退件單號", "退回原因"]);
   ret.forEach((i) => rows.push([i.date, i.code, i.type, i.sender, i.note, i.returnedAt ? "已退件" : i.status, i.signer, i.returnedAt || "", i.returnMethod || "", i.returnNo || "", i.returnReason || ""]));
@@ -315,8 +348,8 @@ function exportExcel() {
   if (!units.length) { alert("這段期間沒有資料"); return; }
   const wb = XLSX.utils.book_new();
   if (r.unit === "all") {
-    const sum = [[`期間：${r.from} ～ ${r.to}`], [], ["單位", "總件數", "已領取", "退回", "其中已退件", "待簽收"]];
-    units.forEach((u) => { const it = all.filter((i) => i.unit === u.name); sum.push([u.name, it.length, it.filter((i) => i.status === "已領取").length, it.filter((i) => i.status === "退回").length, it.filter((i) => i.returnedAt).length, it.filter((i) => i.status === "待簽收").length]); });
+    const sum = [[`期間：${r.from} ～ ${r.to}`], [], ["單位", "總件數", "已領取", "其中未簽收即取走", "退回", "其中已退件", "待簽收"]];
+    units.forEach((u) => { const it = all.filter((i) => i.unit === u.name); sum.push([u.name, it.length, it.filter((i) => i.status === "已領取").length, it.filter((i) => i.takenWithoutSign).length, it.filter((i) => i.status === "退回").length, it.filter((i) => i.returnedAt).length, it.filter((i) => i.status === "待簽收").length]); });
     const ws = XLSX.utils.aoa_to_sheet(sum); ws["!cols"] = [{ wch: 20 }, { wch: 10 }, { wch: 10 }, { wch: 10 }, { wch: 10 }];
     XLSX.utils.book_append_sheet(wb, ws, "總覽");
   }

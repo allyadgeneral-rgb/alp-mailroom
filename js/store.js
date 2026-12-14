@@ -118,3 +118,11 @@ export const recordReturn = (id, { returnedAt, returnMethod, returnNo, returnRea
     returnedAt, returnMethod, returnNo: returnNo || "", returnReason,
     returnedBy: auth.currentUser ? auth.currentUser.email || "" : "", returnRecordedAt: serverTimestamp()
   });
+
+/* ---------- 收發室補登：同事沒簽收就把件拿走 ---------- */
+export const recordTaken = (id, { signer, takenNote }) =>
+  updateDoc(doc(db, "items", id), {
+    status: "已領取", signer, signedAt: serverTimestamp(),
+    takenWithoutSign: true, takenNote: takenNote || "",
+    takenBy: auth.currentUser ? auth.currentUser.email || "" : ""
+  });
