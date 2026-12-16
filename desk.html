@@ -95,7 +95,7 @@ function renderIntake() {
     <button class="primary" id="i-add" style="width:100%;margin-top:14px;padding:12px">登記並產生編號</button>
     <div class="muted" style="text-align:center;margin-top:6px;font-size:13px">Ctrl + Enter 也可以直接登記</div>
     <div id="i-msg"></div></div>
-    <div class="card"><h3>📢 取件通知</h3><p class="muted" style="margin:-4px 0 10px">自動整理這天還沒簽收的信件／包裹，按「複製」後貼到群組即可。</p>
+    <div class="card"><h3>📢 取件通知</h3><p class="muted" style="margin:-4px 0 10px">自動整理這天還沒簽收的信件／包裹，按「複製」後貼到群組即可。16:30 前是「到件通知」，16:30 後自動變成「催領通知」。</p>
       <div id="i-notice"></div></div>
     <div class="card"><h3>本日已登記 <span class="count" id="i-count">0</span></h3><div id="i-list"><div class="spin">載入中…</div></div></div>`;
   $("#i-date").onchange = (e) => { s.date = e.target.value || today(); s.last = []; renderIntakeMsg(); subscribe(); };
@@ -136,7 +136,15 @@ function renderIntakeMsg() {
     ${r.length > 1 ? `<div class="codes">${r.map((x) => `<div><b>${esc(x.code)}</b>　${esc(x.sender)}</div>`).join("")}</div>` : ""}</div>`;
 }
 /* ---------- 取件通知：依單位統計還沒簽收的件數，產生可複製的文字 ---------- */
-function noticeText(items) {
+// 通知模式：當天 16:30 前是「到件通知」，16:30 後（或查看以前的日期）是「催領通知」
+function noticeMode(date) {
+  const now = new Date();
+  if (date < today()) return "urge";
+  if (date > today()) return "arrive";
+  return now.getHours() * 60 + now.getMinutes() >= REMIND_AT[0] * 60 + (REMIND_AT[1] || 0) ? "urge" : "arrive";
+}
+function noticeText(items, date, mode) {
+  date = date || today(); mode = mode || noticeMode(date);
   const pend = items.filter((i) => i.status === "待簽收");
   const lines = UNITS.map((u) => {
     const mine = pend.filter((i) => i.unit === u.name);
@@ -144,7 +152,11 @@ function noticeText(items) {
     const parts = [l ? `信件: ${l}` : "", k ? `包裹: ${k}` : ""].filter(Boolean);
     return parts.length ? `${u.name}--${parts.join("；")}` : "";
   }).filter(Boolean);
-  return lines.length ? lines.join("\n") + "\n請以上部門窗口盡速來取件，謝謝。" : "";
+  if (!lines.length) return "";
+  const md = +date.slice(5, 7) + "/" + +date.slice(8, 10);
+  return mode === "urge"
+    ? `⏰ ${md} 催領通知\n${lines.join("\n")}\n以上部門還有信件／包裹未領取，請窗口盡速來取件，謝謝。`
+    : `📮 ${md} 今日到件通知\n${lines.join("\n")}\n請以上部門窗口於 ${remindLabel()} 前取件，謝謝。`;
 }
 async function copyText(t, b, idle) {
   let ok = false;
@@ -159,7 +171,7 @@ async function copyText(t, b, idle) {
 function renderNotice() {
   const el = $("#i-notice"); if (!el) return;
   if (!S.loaded) { el.innerHTML = '<div class="spin">載入中…</div>'; return; }
-  const t = noticeText(S.items.filter((i) => i.date === S.intake.date));
+  const t = noticeText(S.items.filter((i) => i.date === S.intake.date), S.intake.date);
   el.innerHTML = (t ? `<div class="notice-box">${esc(t)}</div>
     <button class="primary" id="i-copy" style="width:100%;margin-top:10px">📋 複製通知</button>` : '<div class="empty">這天沒有待領取的信件／包裹</div>') + reminderStatusHtml();
   if (t) $("#i-copy").onclick = () => copyText(t, $("#i-copy"), "📋 複製通知");
@@ -417,11 +429,11 @@ function checkReminder() {
   if (!isWeekday(now) || !R.loaded || wasReminded()) return;
   if (now.getHours() * 60 + now.getMinutes() < REMIND_AT[0] * 60 + (REMIND_AT[1] || 0)) return;
   markReminded();
-  const t = noticeText(R.items);
+  const t = noticeText(R.items, today(), "urge");
   if (t) showReminder(t);
 }
 function showReminder(t) {
-  const n = t.split("\n").length - 1;
+  const n = t.split("\n").length - 2;
   document.querySelectorAll(".modal-bg").forEach((x) => x.remove());
   const bg = document.createElement("div"); bg.className = "modal-bg";
   bg.innerHTML = `<div class="modal"><h2>⏰ ${remindLabel()} 取件提醒</h2>
@@ -451,7 +463,7 @@ function reminderStatusHtml() {
 }
 function bindReminderStatus() {
   const p = $("#n-perm"); if (p) p.onclick = async () => { try { await Notification.requestPermission(); } catch (e) {} renderNotice(); };
-  const t = $("#n-test"); if (t) t.onclick = () => { watchTodayForReminder(); const x = noticeText(R.loaded ? R.items : S.items.filter((i) => i.date === today())); x ? showReminder(x) : (t.textContent = "今天沒有待領取的件"); };
+  const t = $("#n-test"); if (t) t.onclick = () => { watchTodayForReminder(); const x = noticeText(R.loaded ? R.items : S.items.filter((i) => i.date === today()), today(), "urge"); x ? showReminder(x) : (t.textContent = "今天沒有待領取的件"); };
 }
 setInterval(checkReminder, 30000);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) checkReminder(); });
