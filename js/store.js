@@ -5,7 +5,7 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import {
   getFirestore, collection, doc, query, where, onSnapshot, runTransaction,
-  writeBatch, serverTimestamp, deleteDoc, getDoc, setDoc, getCountFromServer, updateDoc
+  writeBatch, serverTimestamp, deleteDoc, getDoc, setDoc, getCountFromServer, updateDoc, arrayUnion
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { firebaseConfig } from "./config.js";
 
@@ -125,4 +125,12 @@ export const recordTaken = (id, { signer, takenNote }) =>
     status: "已領取", signer, signedAt: serverTimestamp(),
     takenWithoutSign: true, takenNote: takenNote || "",
     takenBy: auth.currentUser ? auth.currentUser.email || "" : ""
+  });
+
+/* ---------- 改回可領取：領取人確認退回、還沒寄回的件，改回待簽收讓同事重新掃碼簽收 ---------- */
+export const reopenItem = (id, { prevSigner, prevSignedAtText, note, atText }) =>
+  updateDoc(doc(db, "items", id), {
+    status: "待簽收", signer: "", signedAt: null, returnAgreed: false,
+    reopenHistory: arrayUnion({ prevSigner: prevSigner || "", prevSignedAt: prevSignedAtText || "", at: atText, note: note || "",
+      by: auth.currentUser ? auth.currentUser.email || "" : "" })
   });
