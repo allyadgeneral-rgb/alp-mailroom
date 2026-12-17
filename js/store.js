@@ -84,7 +84,7 @@ export const deleteItem = (id) => deleteDoc(doc(db, "items", id));
 export async function submitSignoff({ date, unit, signer, receivedIds, returnedIds }) {
   const b = writeBatch(db);
   receivedIds.forEach((id) => b.update(doc(db, "items", id), { status: "已領取", signer, signedAt: serverTimestamp() }));
-  returnedIds.forEach((id) => b.update(doc(db, "items", id), { status: "退回", signer, signedAt: serverTimestamp() }));
+  returnedIds.forEach((id) => b.update(doc(db, "items", id), { status: "退回", signer, signedAt: serverTimestamp(), returnAgreed: true }));
   b.set(doc(collection(db, "signoffs")), {
     date, unit, signer, received: receivedIds, returned: returnedIds, createdAt: serverTimestamp()
   });

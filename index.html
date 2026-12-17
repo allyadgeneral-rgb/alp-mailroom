@@ -76,12 +76,12 @@ function render() {
   if (S.err) h += `<div class="banner err">${esc(S.err)}</div>`;
 
   if (u) {
-    h += `<div class="card"><h3>✉️ 今日信件 <span class="count">${letters.length}</span></h3><p class="hint">有領到才勾選；沒勾的會標示為「退回」。</p>${list(letters, "信件")}</div>
-      <div class="card"><h3>📦 今日包裹 <span class="count">${pkgs.length}</span></h3><p class="hint">有領到才勾選；沒勾的會標示為「退回」。</p>${list(pkgs, "包裹")}</div>
-      <div class="card">${hasLocked ? '<div class="banner info">已簽收或已退回的項目不能再更改，如有問題請洽收發室。</div>' : ""}
+    h += `<div class="card"><h3>✉️ 今日信件 <span class="count">${letters.length}</span></h3><p class="hint">有領到才勾選；沒勾的送出前會再請你確認是否退回。</p>${list(letters, "信件")}</div>
+      <div class="card"><h3>📦 今日包裹 <span class="count">${pkgs.length}</span></h3><p class="hint">有領到才勾選；沒勾的送出前會再請你確認是否退回。</p>${list(pkgs, "包裹")}</div>
+      <div class="card">${hasLocked ? '<div class="banner info">已簽收或已退回的項目不能再更改，如有問題請洽ALP收發管理單位。</div>' : ""}
       ${S.items !== null && !open.length && items.length ? '<div class="empty">這個單位今天的信件／包裹都已處理完畢 👍</div>' : `
       <button id="f-all" style="width:100%;margin-bottom:10px">✅ 全部勾選（${open.length} 件都領）</button>
-      <label class="confirm"><input type="checkbox" id="f-confirm"${S.confirm ? " checked" : ""}><span>我確認已領取上述勾選的信件／包裹，未勾選者同意退回。</span></label>
+      <label class="confirm"><input type="checkbox" id="f-confirm"${S.confirm ? " checked" : ""}><span>我確認已領取上述勾選的信件／包裹。</span></label>
       <button class="primary" id="f-submit" style="width:100%;padding:12px"${canSubmit() ? "" : " disabled"}>${S.busy ? "送出中…" : "送出簽收"}</button>
       <div class="muted" id="f-count" style="text-align:center;margin-top:8px">已勾選 ${open.filter((i) => S.checked[i.id]).length} / ${open.length} 件</div>`}</div>`;
   } else {
@@ -104,8 +104,23 @@ function render() {
   const sb = $("#f-submit"); if (sb) sb.onclick = submit;
 }
 
-async function submit() {
+// 有沒勾的件：先跳出確認視窗，請領取人按「同意退回」才送出
+function submit() {
   if (!canSubmit()) return;
+  const items = (S.items || []).filter(isOpen), back = items.filter((i) => !S.checked[i.id]);
+  if (!back.length) return doSubmit();
+  document.querySelectorAll(".modal-bg").forEach((x) => x.remove());
+  const bg = document.createElement("div"); bg.className = "modal-bg";
+  bg.innerHTML = `<div class="modal"><h2>確認退回</h2>
+    <p class="muted" style="margin:0 0 10px">以下 <b style="color:var(--warn)">${back.length}</b> 件你沒有勾選，確定要退回嗎？</p>
+    <div class="ret-list">${back.map((i) => `<div><span class="code">${esc(i.code)}</span>${esc(i.type)}・${esc(i.sender)}</div>`).join("")}</div>
+    <p class="muted" style="margin:10px 0 0;font-size:13px">按「同意退回」後，ALP收發管理單位會看到「領取人確認退回」。</p>
+    <div style="display:flex;gap:10px;margin-top:16px"><button id="r-ok" style="flex:1;background:var(--warn);border-color:var(--warn);color:#fff">同意退回</button><button id="r-back" style="flex:1">返回修改</button></div></div>`;
+  document.body.appendChild(bg);
+  bg.querySelector("#r-back").onclick = () => bg.remove();
+  bg.querySelector("#r-ok").onclick = () => { bg.remove(); doSubmit(); };
+}
+async function doSubmit() {
   S.busy = true; S.err = ""; render();
   const items = (S.items || []).filter(isOpen);
   const receivedIds = items.filter((i) => S.checked[i.id]).map((i) => i.id);
@@ -120,10 +135,10 @@ async function submit() {
     $("#app").innerHTML = `<div class="card done done-big"><div class="big">✓</div><h2>簽收完成</h2>
       <div class="done-time">${esc(S.date.slice(5).replace("-", "/"))}　${hhmm}</div>
       <p class="done-who">${esc(S.unit)}・${esc(signerName())}</p>
-      <p>已領取 <b>${got.length}</b> 件　｜　退回 <b style="color:var(--warn)">${back.length}</b> 件</p>
+      <p>已領取 <b>${got.length}</b> 件　｜　確認退回 <b style="color:var(--warn)">${back.length}</b> 件</p>
       ${got.length ? `<div class="done-codes">${codes(got)}</div>` : ""}
-      ${back.length ? `<p class="muted" style="margin:10px 0 4px">退回：</p><div class="done-codes back">${codes(back)}</div>` : ""}
-      <div class="banner info" style="margin-top:16px">📣 請將此畫面出示給收發室，確認後再取件</div>
+      ${back.length ? `<p class="muted" style="margin:10px 0 4px">確認退回：</p><div class="done-codes back">${codes(back)}</div>` : ""}
+      <div class="banner info" style="margin-top:16px">📣 請將此畫面出示給ALP收發管理單位，確認後再取件</div>
       <button id="again" style="margin-top:12px">返回表單</button></div>`;
     $("#again").onclick = () => { S.busy = false; S.confirm = false; watch(); };
   } catch (e) { S.busy = false; S.err = friendlyError(e); render(); }
@@ -137,13 +152,13 @@ const store = {
 const stop = (msg) => { $("#app").innerHTML = `<div class="card empty"><div class="big" style="font-size:40px">📮</div><p>${msg}</p></div>`; };
 const key = (new URLSearchParams(location.search).get("k") || store.get()).trim();
 if (!key) {
-  stop("請用手機掃描收發室張貼的 QR Code 開啟簽收表單。");
+  stop("請用手機掃描ALP收發管理單位張貼的 QR Code 開啟簽收表單。");
 } else {
   ensureAnonymous()
     .then(() => grantAccess(key))
     .then(() => { store.set(key); S.unit ? watch() : render(); })
     .catch((e) => {
-      if (String(e && e.code).includes("permission-denied")) { store.set(""); stop("這個 QR Code 已經失效，請掃描收發室最新張貼的 QR Code。"); }
+      if (String(e && e.code).includes("permission-denied")) { store.set(""); stop("這個 QR Code 已經失效，請掃描ALP收發管理單位最新張貼的 QR Code。"); }
       else $("#app").innerHTML = `<div class="card"><div class="banner err">${esc(friendlyError(e))}</div></div>`;
     });
 }

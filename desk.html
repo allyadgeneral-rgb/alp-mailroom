@@ -4,16 +4,17 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow, noarchive">
-<title>收發室｜郵件包裹簽收</title>
+<title>ALP收發管理單位｜郵件包裹簽收</title>
 <link rel="stylesheet" href="css/style.css">
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 </head>
 <body>
 <header>
-  <h1>📮 收發室</h1>
+  <h1>📮 ALP收發管理單位</h1>
   <nav id="nav" style="display:none">
     <a data-v="intake" class="on">來件登記</a>
+    <a data-v="check">今日盤點</a>
     <a data-v="records">簽收紀錄</a>
     <a data-v="qr">QR Code</a>
   </nav>
@@ -30,12 +31,13 @@ const S = {
   view: "intake", user: null,
   intake: { date: today(), unit: "", type: "信件", last: [], lastText: "", err: "", busy: false },
   rec: { unit: "all", from: addDays(today(), -6), to: today() },
+  chk: { date: today() },
   items: [], loaded: false, err: "", unsub: null, rangeKey: ""
 };
 
 /* ---------- 資料訂閱：依目前畫面需要的日期範圍 ---------- */
 function subscribe() {
-  const [from, to] = S.view === "records" ? [S.rec.from, S.rec.to] : [S.intake.date, S.intake.date];
+  const [from, to] = S.view === "records" ? [S.rec.from, S.rec.to] : S.view === "check" ? [S.chk.date, S.chk.date] : [S.intake.date, S.intake.date];
   const key = from + "|" + to;
   if (key === S.rangeKey && S.unsub) return;
   if (S.unsub) S.unsub();
@@ -48,7 +50,7 @@ function subscribe() {
 function renderLogin(msg) {
   $("#nav").style.display = "none"; $("#who").innerHTML = "";
   $("#app").className = "";
-  $("#app").innerHTML = `<div class="card"><h2>收發室登入</h2>${msg ? `<div class="banner err">${esc(msg)}</div>` : ""}
+  $("#app").innerHTML = `<div class="card"><h2>ALP收發管理單位登入</h2>${msg ? `<div class="banner err">${esc(msg)}</div>` : ""}
     <label class="f">帳號（Email）</label><input type="email" id="l-email" autocomplete="username">
     <label class="f">密碼</label><input type="password" id="l-pw" autocomplete="current-password">
     <button class="primary" id="l-go" style="width:100%;margin-top:14px">登入</button></div>`;
@@ -71,15 +73,76 @@ function renderShell() {
   $("#nav").style.display = "";
   $("#who").innerHTML = `<span>${esc(S.user.email)}</span><button id="logout">登出</button>`;
   $("#logout").onclick = () => deskLogout();
-  $("#app").className = S.view === "intake" ? "" : "wide";
+  $("#app").className = S.view === "intake" || S.view === "check" ? "" : "wide";
   if (S.view === "intake") renderIntake();
+  else if (S.view === "check") renderCheck();
   else if (S.view === "records") renderRecords();
   else renderQR();
   if (S.view !== "qr") subscribe();
 }
 function renderBody() {
   if (S.view === "intake") renderIntakeList();
+  else if (S.view === "check") renderCheckBody();
   else if (S.view === "records") renderRecordsBody();
+}
+
+/* ---------- 今日盤點：系統顯示待簽收、架上卻不見了＝沒簽就拿走 ---------- */
+const chkKey = () => "mailroomCheck-" + S.chk.date;
+function chkMarks() { try { return JSON.parse(localStorage.getItem(chkKey()) || "{}"); } catch (e) { return S.chk.mem || (S.chk.mem = {}); } }
+function chkSave(m) { S.chk.mem = m; try { localStorage.setItem(chkKey(), JSON.stringify(m)); } catch (e) {} }
+const unitRank = (name) => { const k = UNITS.findIndex((u) => u.name === name); return k < 0 ? 999 : k; };
+function renderCheck() {
+  $("#app").innerHTML = `<div class="card"><h2>今日盤點</h2>
+    <p class="muted" style="margin:-4px 0 12px">照編號到架上找每一件「待簽收」：找得到按「在架上」，找不到按「不見了」並補登是誰拿走的。系統顯示待簽收、架上卻不見了＝有人沒簽就拿走。</p>
+    <label class="f">盤點日期</label><input type="date" id="c-date" value="${esc(S.chk.date)}" style="max-width:240px">
+    <div id="c-sum" style="margin-top:14px"></div></div>
+    <div id="c-list"></div>`;
+  $("#c-date").onchange = (e) => { S.chk.date = e.target.value || today(); S.chk.mem = null; subscribe(); renderCheckBody(); };
+  renderCheckBody();
+}
+function renderCheckBody() {
+  const sum = $("#c-sum"), list = $("#c-list"); if (!sum || !list) return;
+  if (S.err) { sum.innerHTML = `<div class="banner err">${esc(S.err)}</div>`; list.innerHTML = ""; return; }
+  if (!S.loaded) { sum.innerHTML = '<div class="spin">載入中…</div>'; list.innerHTML = ""; return; }
+  const day = S.items.filter((i) => i.date === S.chk.date);
+  const pend = day.filter((i) => i.status === "待簽收").sort((a, b) => unitRank(a.unit) - unitRank(b.unit) || a.seq - b.seq);
+  const taken = day.filter((i) => i.takenWithoutSign);
+  const m = chkMarks();
+  const here = pend.filter((i) => m[i.id] === "here").length, gone = pend.filter((i) => m[i.id] === "gone").length;
+  const done = here + gone;
+  const pct = pend.length ? Math.round(done / pend.length * 100) : 100;
+  sum.innerHTML = `<div class="chk-stats">
+      <div><b>${pend.length}</b><span>待簽收</span></div>
+      <div><b>${done}</b><span>已盤點</span></div>
+      <div><b>${here}</b><span>在架上</span></div>
+      <div class="${gone ? "warn" : ""}"><b>${gone}</b><span>不見了待補登</span></div>
+      <div class="${taken.length ? "warn" : ""}"><b>${taken.length}</b><span>今天已補登</span></div></div>
+    <div class="usage" style="margin:12px 0 0"><span>盤點進度 ${done} / ${pend.length}</span><span class="bar"><i style="width:${Math.max(pct, 1)}%"></i></span></div>
+    ${pend.length && done === pend.length && !gone ? '<div class="banner ok" style="margin-top:12px">✓ 盤點完成，待簽收的件都在架上</div>' : ""}
+    ${pend.length ? '<div style="text-align:right;margin-top:8px"><button class="small" id="c-reset">清除盤點標記</button></div>' : ""}`;
+  const r = $("#c-reset"); if (r) { let armed = false; r.onclick = () => { if (!armed) { armed = true; r.textContent = "確定清除？（再按一次）"; return; } chkSave({}); renderCheckBody(); }; }
+  let h = "";
+  if (!pend.length) h += `<div class="card"><div class="empty">${day.length ? "這天沒有待簽收的件 👍" : "這天沒有登記任何來件"}</div></div>`;
+  else {
+    const units = [...new Set(pend.map((i) => i.unit))];
+    h += units.map((u) => {
+      const rows = pend.filter((i) => i.unit === u);
+      return `<div class="card"><h3>${esc(u)} <span class="count">${rows.length}</span></h3>` + rows.map((i) => {
+        const st = m[i.id];
+        return `<div class="chk-row ${st || ""}"><div class="chk-info"><span class="code">${esc(i.code)}</span>
+          <span class="tag">${esc(i.type)}</span> ${esc(i.sender)}${i.note ? ` <span class="muted">・${esc(i.note)}</span>` : ""}</div>
+          <div class="chk-btns">${st === "gone" ? '<span class="tag warn-tag">不見了・尚未補登</span>' : ""}
+          <button class="small ${st === "here" ? "primary" : ""}" data-here="${esc(i.id)}">在架上</button>
+          <button class="small ${st === "gone" ? "danger" : ""}" data-gone="${esc(i.id)}">${st === "gone" ? "補登" : "不見了"}</button></div></div>`;
+      }).join("") + "</div>";
+    }).join("");
+  }
+  if (taken.length) h += `<div class="card"><h3>今天已補登（未簽收即取走） <span class="count">${taken.length}</span></h3>` +
+    taken.map((i) => `<div class="chk-row"><div class="chk-info"><span class="code">${esc(i.code)}</span> ${esc(i.unit)}・${esc(i.sender)}</div>
+      <div class="chk-btns"><span>${esc(i.signer)}</span>${i.takenNote ? `<span class="muted">・${esc(i.takenNote)}</span>` : ""}</div></div>`).join("") + "</div>";
+  list.innerHTML = h;
+  list.querySelectorAll("[data-here]").forEach((b) => b.onclick = () => { const mm = chkMarks(); mm[b.dataset.here] = mm[b.dataset.here] === "here" ? undefined : "here"; chkSave(mm); renderCheckBody(); });
+  list.querySelectorAll("[data-gone]").forEach((b) => b.onclick = () => { const mm = chkMarks(); mm[b.dataset.gone] = "gone"; chkSave(mm); renderCheckBody(); openTakenForm(pend.find((i) => i.id === b.dataset.gone)); });
 }
 
 /* ---------- 來件登記 ---------- */
@@ -257,18 +320,18 @@ function renderRecordsBody() {
   const showUnit = r.unit === "all", u = unitByName(r.unit);
   const table = (rows, ok) => rows.length ? `<div class="tbl-wrap"><table><thead><tr><th>日期</th><th>編號</th>${showUnit ? "<th>單位</th>" : ""}<th>類型</th><th>寄件人</th><th class="hide-sm">備註</th>${ok ? "<th>簽收人</th><th class='hide-sm'>簽收時間</th><th>領取後退件</th>" : "<th>狀態</th><th>回覆人</th><th>退件處理</th>"}</tr></thead><tbody>` +
     rows.map((i) => `<tr><td>${esc(i.date.slice(5))}</td><td><b>${esc(i.code)}</b></td>${showUnit ? `<td>${esc(i.unit)}</td>` : ""}<td><span class="tag type">${esc(i.type)}</span></td><td>${esc(i.sender)}</td><td class="hide-sm muted">${esc(i.note)}</td>` +
-      (ok ? `<td>${esc(i.signer)}${i.takenWithoutSign ? ` <span class="tag warn-tag" title="${esc(i.takenNote || "")}">⚠️ 未簽收即取走</span>` : ""}</td><td class="hide-sm muted">${esc(i.signedAtText)}</td><td>${returnCell(i)}</td>` : `<td>${i.returnedAt ? '<span class="tag ret">已退件</span>' : statusTag(i.status)}</td><td>${esc(i.signer || "—")}</td><td>${returnCell(i)}</td>`) + "</tr>").join("") + "</tbody></table></div>"
+      (ok ? `<td>${esc(i.signer)}${i.takenWithoutSign ? ` <span class="tag warn-tag" title="${esc(i.takenNote || "")}">⚠️ 未簽收即取走</span>` : ""}</td><td class="hide-sm muted">${esc(i.signedAtText)}</td><td>${returnCell(i)}</td>` : `<td>${i.returnedAt ? '<span class="tag ret">已退件</span>' : i.status === "退回" && i.returnAgreed ? '<span class="tag ret">領取人確認退回</span>' : statusTag(i.status)}</td><td>${esc(i.signer || "—")}</td><td>${returnCell(i)}</td>`) + "</tr>").join("") + "</tbody></table></div>"
     : `<div class="empty">${ok ? "無已領取紀錄" : "無未領取紀錄"}</div>`;
   body.innerHTML = (S.err ? `<div class="banner err">${esc(S.err)}</div>` : "") + (!S.loaded && !S.err ? '<div class="card spin">載入中…</div>' : "") +
     `<div class="card" style="padding:14px 18px"><h2 style="margin:0">${esc(u ? u.name : "全部單位")}</h2>${u && u.reps.length ? `<div class="muted">窗口：${esc(u.reps.join("、"))}</div>` : ""}
       <div class="muted">${esc(r.from)} ～ ${esc(r.to)}　共 ${mine.length} 件・已領取 ${rec.length}・未領取 ${notRec.length}${taken.length ? `・<span style="color:var(--warn)">⚠️ 未簽收即取走 ${taken.length} 次（${takenByWho(taken)}）</span>` : ""}</div></div>
     <div class="card sec-ok"><h3>✅ 已領取 <span class="count">${rec.length}</span></h3>${table(rec, true)}</div>
-    <div class="card sec-ret"><h3>↩️ 未領取／退回 <span class="count">${notRec.length}</span>${todo ? ` <span class="tag ret" style="font-size:12px">待登記退件 ${todo}</span>` : ""}</h3><div class="muted" style="margin:-4px 0 8px">「退回」＝窗口簽收時沒勾；「待簽收」＝窗口還沒簽收。</div>${table(notRec, false)}</div>`;
+    <div class="card sec-ret"><h3>↩️ 未領取／退回 <span class="count">${notRec.length}</span>${todo ? ` <span class="tag ret" style="font-size:12px">待登記退件 ${todo}</span>` : ""}</h3><div class="muted" style="margin:-4px 0 8px">「領取人確認退回」＝窗口簽收時沒勾，並按了「同意退回」；「待簽收」＝窗口還沒簽收。</div>${table(notRec, false)}</div>`;
   body.querySelectorAll("[data-ret]").forEach((b) => b.onclick = () => openReturnForm(S.items.find((i) => i.id === b.dataset.ret)));
   body.querySelectorAll("[data-take]").forEach((b) => b.onclick = () => openTakenForm(S.items.find((i) => i.id === b.dataset.take)));
 }
 
-/* ---------- 收發室補登：未簽收即取走 ---------- */
+/* ---------- ALP收發管理單位補登：未簽收即取走 ---------- */
 function takenByWho(list) {
   const c = {}; list.forEach((i) => { const k = (i.signer || "未知") + "／" + i.unit; c[k] = (c[k] || 0) + 1; });
   return Object.entries(c).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} ${n} 次`).join("、");
@@ -280,7 +343,7 @@ function openTakenForm(i) {
   const bg = document.createElement("div"); bg.className = "modal-bg";
   bg.innerHTML = `<div class="modal"><h2>⚠️ 未簽收即取走</h2>
     <p class="muted" style="margin:0 0 6px"><b>${esc(i.code)}</b>・${esc(i.unit)}・${esc(i.type)}・${esc(i.sender)}</p>
-    <div class="banner info" style="margin:6px 0 0">同事沒有掃 QR Code 簽收就把件拿走時使用。這件會改成「已領取」，並標示為收發室補登，月底可以統計。</div>
+    <div class="banner info" style="margin:6px 0 0">同事沒有掃 QR Code 簽收就把件拿走時使用。這件會改成「已領取」，並標示為ALP收發管理單位補登，月底可以統計。</div>
     <label class="f">是誰拿走的</label><select id="tk-who"><option value="">— 請選擇 —</option>${reps.map((r) => `<option>${esc(r)}</option>`).join("")}<option value="__other__">其他（自填姓名）</option></select>
     <input type="text" id="tk-other" placeholder="請輸入姓名" style="margin-top:8px;display:none">
     <label class="f">備註（可空白）</label><input type="text" id="tk-note" placeholder="例：趕開會直接拿走">
@@ -348,7 +411,7 @@ function unitRows(unit, items) {
   rec.forEach((i) => rows.push([i.date, i.code, i.type, i.sender, i.note, i.signer, i.signedAtText, i.takenWithoutSign ? "是" + (i.takenNote ? "（" + i.takenNote + "）" : "") : "", i.returnedAt || "", i.returnMethod || "", i.returnNo || "", i.returnReason || ""]));
   if (!rec.length) rows.push(["（無）"]);
   rows.push([], [`【未領取／退回】共 ${ret.length} 件`], ["日期", "編號", "類型", "寄件人", "備註", "狀態", "回覆人", "退回日期", "退回方式", "退件單號", "退回原因"]);
-  ret.forEach((i) => rows.push([i.date, i.code, i.type, i.sender, i.note, i.returnedAt ? "已退件" : i.status, i.signer, i.returnedAt || "", i.returnMethod || "", i.returnNo || "", i.returnReason || ""]));
+  ret.forEach((i) => rows.push([i.date, i.code, i.type, i.sender, i.note, i.returnedAt ? "已退件" : i.returnAgreed ? "退回（領取人確認）" : i.status, i.signer, i.returnedAt || "", i.returnMethod || "", i.returnNo || "", i.returnReason || ""]));
   if (!ret.length) rows.push(["（無）"]);
   return rows;
 }
@@ -391,7 +454,7 @@ async function renderQR() {
   if (S.view !== "qr") return;
   const url = new URL("index.html", location.href).href + "?k=" + encodeURIComponent(k);
   $("#app").innerHTML = `<div class="card" style="max-width:520px;margin:0 auto;text-align:center"><h2>簽收表單 QR Code</h2>
-    <p class="muted">印出貼在收發室，同事掃描後選單位、選窗口、勾選已領取的信件／包裹即可，不用登入。</p>
+    <p class="muted">印出貼在ALP收發管理單位，同事掃描後選單位、選窗口、勾選已領取的信件／包裹即可，不用登入。</p>
     <div class="qr-box" id="qr"></div>
     <p class="muted no-print">在 QR Code 上按右鍵 →「另存圖片」，或用瀏覽器列印此頁。<br>這個 QR Code 含通行碼，請只貼在公司內部，不要公開分享網址。</p>
     <div class="no-print" style="margin-top:16px;border-top:1px solid var(--line,#e5e2da);padding-top:14px">
@@ -407,7 +470,7 @@ async function renderQR() {
   };
 }
 
-/* ---------- 16:30 未取件提醒（週一～週五；收發室網頁需開著） ---------- */
+/* ---------- 16:30 未取件提醒（週一～週五；ALP收發管理單位網頁需開著） ---------- */
 // 測試用：網址加上 ?remindAt=09:05 可以改成其他時間
 const REMIND_AT = (new URLSearchParams(location.search).get("remindAt") || "16:30").split(":").map(Number);
 const R = { items: [], loaded: false, unsub: null, day: "" };
@@ -458,7 +521,7 @@ function reminderStatusHtml() {
   const btn = perm === "default" ? ` <button class="small" id="n-perm">開啟桌面通知</button>` :
     perm === "denied" ? ` <span class="muted">（桌面通知被瀏覽器封鎖，只會在網頁上跳提醒）</span>` :
     perm === "granted" ? ` <span class="muted">・桌面通知已開啟</span>` : "";
-  return `<div class="muted" style="margin-top:12px;font-size:13px">⏰ 每週一～五 ${remindLabel()} 會自動跳出未取件提醒（這個收發室網頁要開著）${btn}
+  return `<div class="muted" style="margin-top:12px;font-size:13px">⏰ 每週一～五 ${remindLabel()} 會自動跳出未取件提醒（這個ALP收發管理單位網頁要開著）${btn}
     ${wasReminded() ? "・今天已提醒過" : ""} <button class="small" id="n-test">試看看</button></div>`;
 }
 function bindReminderStatus() {
