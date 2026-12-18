@@ -69,7 +69,58 @@ function setView(v) {
   document.querySelectorAll("#nav a").forEach((a) => a.classList.toggle("on", a.dataset.v === v));
   renderShell();
 }
+/* ---------- 語音輸入寄件人（中文／英文），每說完一句自動換一行 ---------- */
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+const MIC = { rec: null, lang: "", on: false };
+function micStatus(t, warn) { const el = $("#mic-status"); if (el) { el.textContent = t; el.style.color = warn ? "var(--warn)" : ""; } }
+function micButtons() {
+  [["#mic-zh", "zh-TW", "🎤 中文語音"], ["#mic-en", "en-US", "🎤 English"]].forEach(([id, lang, txt]) => {
+    const b = $(id); if (!b) return;
+    const active = MIC.on && MIC.lang === lang;
+    b.textContent = active ? "⏹ 停止" + (lang === "zh-TW" ? "（中文）" : "（English）") : txt;
+    b.classList.toggle("mic-on", active);
+  });
+}
+function stopMic() { MIC.on = false; const r = MIC.rec; MIC.rec = null; if (r) { try { r.stop(); } catch (e) {} } micButtons(); }
+function startMic(lang, onText) {
+  if (MIC.on) { const same = MIC.lang === lang; stopMic(); if (same) { micStatus("已停止語音輸入"); return; } }
+  const r = new SR(); MIC.rec = r; MIC.lang = lang; MIC.on = true;
+  r.lang = lang; r.continuous = true; r.interimResults = true;
+  r.onresult = (e) => {
+    let interim = "";
+    for (let k = e.resultIndex; k < e.results.length; k++) {
+      const t = e.results[k][0].transcript.trim().replace(/[。．.，,、！!？?]+$/, "");
+      if (e.results[k].isFinal) { if (t) onText(t); } else interim += t;
+    }
+    micStatus(interim ? "聽到：" + interim : (lang === "zh-TW" ? "聆聽中（中文）…" : "Listening (English)…"));
+  };
+  r.onerror = (e) => {
+    if (e.error === "no-speech" || e.error === "aborted") return;
+    const msg = e.error === "not-allowed" || e.error === "service-not-allowed" ? "麥克風權限被拒絕：請點網址列左邊的圖示，允許使用麥克風"
+      : e.error === "network" ? "語音服務連不上，請確認網路後再試" : e.error === "audio-capture" ? "找不到麥克風，請確認麥克風有接上" : "語音輸入發生錯誤：" + e.error;
+    stopMic(); micStatus(msg, true);
+  };
+  r.onend = () => { if (MIC.on && MIC.rec === r) { try { r.start(); } catch (e) { stopMic(); } } };  // 停頓太久瀏覽器會自動結束，開著就自動接續
+  try { r.start(); micStatus(lang === "zh-TW" ? "聆聽中（中文）…" : "Listening (English)…"); } catch (e) { stopMic(); micStatus("無法啟動語音輸入", true); }
+  micButtons();
+}
+function bindMic(after) {
+  const zh = $("#mic-zh"), en = $("#mic-en");
+  if (!zh || !en) return;
+  if (!SR) { zh.style.display = en.style.display = "none"; micStatus("這個瀏覽器不支援語音輸入，請改用 Chrome 或 Edge"); return; }
+  const onText = (t) => {
+    const ta = $("#i-sender"); if (!ta) return;
+    const v = ta.value.replace(/\s+$/, "");
+    ta.value = (v ? v + "\n" : "") + t + "\n";
+    ta.scrollTop = ta.scrollHeight; if (after) after();
+  };
+  zh.onclick = () => startMic("zh-TW", onText);
+  en.onclick = () => startMic("en-US", onText);
+  micButtons();
+}
+
 function renderShell() {
+  stopMic();
   $("#nav").style.display = "";
   $("#who").innerHTML = `<span>${esc(S.user.email)}</span><button id="logout">登出</button>`;
   $("#logout").onclick = () => deskLogout();
@@ -154,6 +205,7 @@ function renderIntake() {
     <label class="f">類型</label><div class="seg" id="i-type"><button data-t="信件" class="${s.type === "信件" ? "on" : ""}">✉️ 信件</button><button data-t="包裹" class="${s.type === "包裹" ? "on" : ""}">📦 包裹</button></div>
     <label class="f">寄件人（一行一個；一次貼上多行就會一次登記多件）</label>
     <textarea id="i-sender" rows="4" placeholder="台北地方法院&#10;國稅局&#10;DHL – Acme"></textarea>
+    <div class="mic-row"><button type="button" class="small" id="mic-zh">🎤 中文語音</button><button type="button" class="small" id="mic-en">🎤 English</button><span class="muted" id="mic-status">說一個寄件人、停一下，就會自動換行</span></div>
     <label class="f">備註（會套用到這次登記的每一件，可空白）</label><input type="text" id="i-note" placeholder="例：掛號 123456／2 箱">
     <button class="primary" id="i-add" style="width:100%;margin-top:14px;padding:12px">登記並產生編號</button>
     <div class="muted" style="text-align:center;margin-top:6px;font-size:13px">Ctrl + Enter 也可以直接登記</div>
@@ -184,6 +236,7 @@ function renderIntake() {
     s.busy = false; $("#i-add").disabled = false; label(); renderIntakeMsg();
   };
   $("#i-add").onclick = add;
+  bindMic(label);
   $("#i-sender").addEventListener("input", label);
   $("#i-sender").addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !e.isComposing) { e.preventDefault(); add(); } });
   $("#i-note").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); add(); } });

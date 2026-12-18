@@ -120,3 +120,7 @@ textarea{width:100%;padding:10px 12px;border:1px solid var(--line);border-radius
 .ret-list div:first-child{border-top:none}
 .ret-list .code{font-weight:800;color:var(--warn);margin-right:8px}
 button.danger{color:var(--warn);border-color:var(--warn);background:var(--warn-soft)}
+.mic-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px}
+.mic-row .muted{font-size:13px}
+button.mic-on{background:var(--warn);border-color:var(--warn);color:#fff;animation:micpulse 1.2s ease-in-out infinite alternate}
+@keyframes micpulse{from{box-shadow:0 0 0 0 rgba(162,59,30,.35)}to{box-shadow:0 0 0 6px rgba(162,59,30,0)}}
