@@ -13,7 +13,7 @@
 
 <script type="module">
 import { ensureAnonymous, watchUnitDay, submitSignoff, grantAccess } from "./js/store.js";
-import { $, esc, today, unitOptions, unitByName, friendlyError } from "./js/ui.js";
+import { $, esc, today, unitOptions, unitByName, friendlyError, typeLabel } from "./js/ui.js";
 
 const S = { date: today(), unit: "", rep: "", other: "", items: null, checked: {}, confirm: false, busy: false, err: "", unsub: null };
 
@@ -51,14 +51,19 @@ function lockedTag(i) {
   if (i.status === "已領取") return `<span class="tag ok">已領取${i.signer ? "・" + esc(i.signer) : ""}</span>`;
   return '<span class="tag ret">退回</span>';
 }
+// 每一件顯示：編號、寄件人，加上掛號單號、收件人、備註
+function info(i) {
+  const sub = [i.type !== "包裹" && i.mailClass ? typeLabel(i) + (i.regNo ? " " + i.regNo : "") : "", i.recipient ? "收件人：" + i.recipient : "", i.note].filter(Boolean).join("・");
+  return `<div><span class="code">${esc(i.code)}</span><b>寄件人：${esc(i.sender)}</b></div>${sub ? `<div class="muted">${esc(sub)}</div>` : ""}`;
+}
 function render() {
   const u = unitByName(S.unit);
   const items = S.items || [], open = items.filter(isOpen);
   const letters = items.filter((i) => i.type !== "包裹"), pkgs = items.filter((i) => i.type === "包裹");
   const row = (i) => isOpen(i) ? `<label class="check${S.checked[i.id] ? " on" : ""}" data-id="${esc(i.id)}">
       <input type="checkbox"${S.checked[i.id] ? " checked" : ""}>
-      <div><div><span class="code">${esc(i.code)}</span><b>寄件人：${esc(i.sender)}</b></div>${i.note ? `<div class="muted">${esc(i.note)}</div>` : ""}</div></label>`
-    : `<div class="check locked"><div style="flex:1"><div><span class="code">${esc(i.code)}</span><b>寄件人：${esc(i.sender)}</b></div>${i.note ? `<div class="muted">${esc(i.note)}</div>` : ""}</div>${lockedTag(i)}</div>`;
+      <div>${info(i)}</div></label>`
+    : `<div class="check locked"><div style="flex:1">${info(i)}</div>${lockedTag(i)}</div>`;
   const list = (arr, word) => S.items === null ? '<div class="spin">載入中…</div>' : (arr.length ? [...arr.filter(isOpen), ...arr.filter((i) => !isOpen(i))].map(row).join("") : `<div class="empty">今日無${word}</div>`);
   const hasLocked = items.some((i) => !isOpen(i));
 
@@ -113,7 +118,7 @@ function submit() {
   const bg = document.createElement("div"); bg.className = "modal-bg";
   bg.innerHTML = `<div class="modal"><h2>確認退回</h2>
     <p class="muted" style="margin:0 0 10px">以下 <b style="color:var(--warn)">${back.length}</b> 件你沒有勾選，確定要退回嗎？</p>
-    <div class="ret-list">${back.map((i) => `<div><span class="code">${esc(i.code)}</span>${esc(i.type)}・${esc(i.sender)}</div>`).join("")}</div>
+    <div class="ret-list">${back.map((i) => `<div><span class="code">${esc(i.code)}</span>${esc(typeLabel(i))}・${esc(i.sender)}${i.recipient ? "（收件人 " + esc(i.recipient) + "）" : ""}</div>`).join("")}</div>
     <p class="muted" style="margin:10px 0 0;font-size:13px">按「同意退回」後，ALP收發管理單位會看到「領取人確認退回」。</p>
     <div style="display:flex;gap:10px;margin-top:16px"><button id="r-ok" style="flex:1;background:var(--warn);border-color:var(--warn);color:#fff">同意退回</button><button id="r-back" style="flex:1">返回修改</button></div></div>`;
   document.body.appendChild(bg);

@@ -31,3 +31,8 @@ export function friendlyError(e) {
   if (code.includes("admin-restricted-operation") || code.includes("operation-not-allowed")) return "Firebase 尚未啟用這種登入方式（請照 README 開啟匿名登入／電子郵件登入）。";
   return "發生錯誤：" + ((e && e.message) || e);
 }
+
+// 類型顯示：包裹／掛號信／平信（舊資料沒有分類時顯示「信件」）
+export const typeLabel = (i) => i.type === "包裹" ? "包裹" : i.mailClass === "掛號" ? "掛號信" : i.mailClass === "平信" ? "平信" : "信件";
+// 寄件人＋收件人＋掛號單號的一行說明
+export const itemDesc = (i) => [i.sender, i.recipient ? "收件人 " + i.recipient : "", i.regNo ? "掛號 " + i.regNo : ""].filter(Boolean).join("・");

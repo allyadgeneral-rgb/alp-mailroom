@@ -124,3 +124,11 @@ button.danger{color:var(--warn);border-color:var(--warn);background:var(--warn-s
 .mic-row .muted{font-size:13px}
 button.mic-on{background:var(--warn);border-color:var(--warn);color:#fff;animation:micpulse 1.2s ease-in-out infinite alternate}
 @keyframes micpulse{from{box-shadow:0 0 0 0 rgba(162,59,30,.35)}to{box-shadow:0 0 0 6px rgba(162,59,30,0)}}
+.erows{display:flex;flex-direction:column;gap:6px}
+.erow{display:grid;grid-template-columns:24px 1.3fr 1fr 32px;gap:6px;align-items:center}
+.erows.with-reg .erow{grid-template-columns:24px 1.3fr 1fr 1fr 32px}
+.erow .rn{font-size:12px;color:var(--muted);text-align:right}
+.erow input{min-width:0}
+.erow .x{padding:4px 0;width:32px}
+.erow.err input{border-color:var(--warn);background:var(--warn-soft)}
+@media (max-width:520px){.erow,.erows.with-reg .erow{grid-template-columns:20px 1fr 32px}.erow input[data-c="recipient"],.erow input[data-c="regNo"]{grid-column:2}}

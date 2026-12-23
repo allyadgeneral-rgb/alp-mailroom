@@ -56,22 +56,25 @@ export function watchRange(from, to, cb, onErr) {
 /* ---------- 收發室：登記／刪除 ---------- */
 // 編號規則：月日-當日流水號，例如 1209-03（用交易確保不重號）
 // 一次可登記多件（同單位、同類型，寄件人一行一個），會拿到連續的編號
-export async function addItems({ date, unit, type, senders, note }) {
+export async function addItems({ date, unit, type, mailClass, entries, senders, note }) {
+  // entries：[{ sender, recipient, regNo }]；舊的呼叫方式只傳 senders
+  const list = entries || (senders || []).map((x) => ({ sender: x }));
   const counterRef = doc(db, "counters", date);
   return runTransaction(db, async (tx) => {
     const c = await tx.get(counterRef);
     let n = c.exists() ? c.data().n : 0;
     const out = [];
-    for (const sender of senders) {
+    for (const e of list) {
       n += 1;
       const ref = doc(collection(db, "items"));
       const code = date.slice(5, 7) + date.slice(8, 10) + "-" + String(n).padStart(2, "0");
       tx.set(ref, {
-        date, unit, type, sender, note: note || "", seq: n, code,
+        date, unit, type, mailClass: type === "包裹" ? "" : (mailClass || "平信"),
+        sender: e.sender, recipient: e.recipient || "", regNo: e.regNo || "", note: note || "", seq: n, code,
         status: "待簽收", signer: "", signedAt: null,
         createdAt: serverTimestamp(), createdBy: auth.currentUser ? auth.currentUser.email || "" : ""
       });
-      out.push({ id: ref.id, code, sender });
+      out.push({ id: ref.id, code, sender: e.sender, recipient: e.recipient || "", regNo: e.regNo || "" });
     }
     tx.set(counterRef, { n });
     return out;
