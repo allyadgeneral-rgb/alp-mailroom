@@ -25,7 +25,7 @@
 <script type="module">
 import { onDeskUser, deskLogin, deskLogout, watchRange, addItems, deleteItem, getAccessKey, setAccessKey, getUsageCounts, recordReturn, recordTaken, reopenItem } from "./js/store.js";
 import { UNITS } from "./js/config.js";
-import { $, esc, today, addDays, unitOptions, unitByName, statusTag, friendlyError, typeLabel, itemDesc } from "./js/ui.js";
+import { $, esc, today, addDays, unitOptions, unitByName, statusTag, friendlyError, typeLabel, itemDesc, isPersonal } from "./js/ui.js";
 
 const S = {
   view: "intake", user: null,
@@ -223,7 +223,7 @@ function renderIntake() {
       <div id="i-notice"></div></div>
     <div class="card"><h3>本日已登記 <span class="count" id="i-count">0</span></h3><div id="i-list"><div class="spin">載入中…</div></div></div>`;
   $("#i-date").onchange = (e) => { s.date = e.target.value || today(); s.last = []; renderIntakeMsg(); subscribe(); };
-  $("#i-unit").onchange = (e) => { s.unit = e.target.value; };
+  $("#i-unit").onchange = (e) => { s.unit = e.target.value; rowsLabel(); };
   document.querySelectorAll("#i-type button").forEach((b) => b.onclick = () => {
     s.type = b.dataset.t; document.querySelectorAll("#i-type button").forEach((x) => x.classList.toggle("on", x === b)); renderRows();
   });
@@ -236,6 +236,7 @@ function renderIntake() {
       const r = s.rows[k], e = { sender: (r.sender || "").trim(), recipient: (r.recipient || "").trim(), regNo: reg ? (r.regNo || "").replace(/\s+/g, "") : "" };
       if (!e.sender && !e.recipient && !e.regNo) continue;
       if (!e.sender) return rowErr(k, `第 ${k + 1} 列沒有寄件人`);
+      if (isPersonal(s.unit) && !e.recipient) return rowErr(k, `${s.unit} 是個人領取，第 ${k + 1} 列（${e.sender}）要填收件人`);
       if (reg && !e.regNo) return rowErr(k, `第 ${k + 1} 列（${e.sender}）沒有掛號單號`);
       if (e.sender.length > 100 || e.recipient.length > 60 || e.regNo.length > 40) return rowErr(k, `第 ${k + 1} 列的內容太長，請檢查`);
       entries.push(e);
@@ -263,7 +264,8 @@ function renderIntake() {
 const colsNow = () => S.intake.type === "掛號" ? COLS : COLS.slice(0, 2);
 function rowsLabel() {
   const s = S.intake, n = s.rows.filter((r) => (r.sender || "").trim()).length;
-  const lab = $("#i-rows-label"); if (lab) lab.textContent = s.type === "掛號" ? "寄件人・收件人・掛號單號（一列一件；掛號單號必填）" : "寄件人・收件人（一列一件；收件人可空白）";
+  const P = isPersonal(s.unit);
+  const lab = $("#i-rows-label"); if (lab) lab.textContent = (s.type === "掛號" ? "寄件人・收件人・掛號單號（一列一件；掛號單號必填" : "寄件人・收件人（一列一件；" + (P ? "" : "收件人可空白")) + (P ? (s.type === "掛號" ? "；" : "") + s.unit + " 個人領取，收件人必填）" : "）");
   const b = $("#i-add"); if (b && !S.intake.busy) b.textContent = n > 1 ? `登記 ${n} 件並產生編號` : "登記並產生編號";
 }
 function syncRows() {
@@ -348,7 +350,12 @@ function noticeText(items, date, mode) {
     const l = mine.filter((i) => i.type !== "包裹").length, k = mine.filter((i) => i.type === "包裹").length;
     const g = mine.filter((i) => i.type !== "包裹" && i.mailClass === "掛號").length;
     const parts = [l ? `信件: ${l}${g ? `（含掛號 ${g}）` : ""}` : "", k ? `包裹: ${k}` : ""].filter(Boolean);
-    return parts.length ? `${u.name}--${parts.join("；")}` : "";
+    if (!parts.length) return "";
+    if (isPersonal(u.name)) {  // 個人領取：列出每位收件人的件數
+      const by = {}; mine.forEach((i) => { const r = (i.recipient || "").trim() || "未填收件人"; by[r] = (by[r] || 0) + 1; });
+      return `${u.name}--${parts.join("；")}（${Object.entries(by).map(([r, n]) => `${r} ${n}`).join("、")}）`;
+    }
+    return `${u.name}--${parts.join("；")}`;
   }).filter(Boolean);
   if (!lines.length) return "";
   const md = +date.slice(5, 7) + "/" + +date.slice(8, 10);

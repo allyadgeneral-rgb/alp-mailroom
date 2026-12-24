@@ -132,3 +132,6 @@ button.mic-on{background:var(--warn);border-color:var(--warn);color:#fff;animati
 .erow .x{padding:4px 0;width:32px}
 .erow.err input{border-color:var(--warn);background:var(--warn-soft)}
 @media (max-width:520px){.erow,.erows.with-reg .erow{grid-template-columns:20px 1fr 32px}.erow input[data-c="recipient"],.erow input[data-c="regNo"]{grid-column:2}}
+.prow{display:flex;gap:8px;align-items:center}
+.prow .check{flex:1}
+.prow.is-ret .check{opacity:.6;border-color:var(--warn)}

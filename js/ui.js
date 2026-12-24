@@ -36,3 +36,7 @@ export function friendlyError(e) {
 export const typeLabel = (i) => i.type === "包裹" ? "包裹" : i.mailClass === "掛號" ? "掛號信" : i.mailClass === "平信" ? "平信" : "信件";
 // 寄件人＋收件人＋掛號單號的一行說明
 export const itemDesc = (i) => [i.sender, i.recipient ? "收件人 " + i.recipient : "", i.regNo ? "掛號 " + i.regNo : ""].filter(Boolean).join("・");
+
+// 個人領取的單位：每個人只看到、只領寄給自己的件；沒勾的繼續保留，不會變退回
+export const PERSONAL_UNITS = ["CEOO"];
+export const isPersonal = (name) => PERSONAL_UNITS.includes(name);
